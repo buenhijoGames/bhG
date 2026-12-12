@@ -25,7 +25,7 @@
   - [x] `crates/bhg_gui` — Interfaz gráfica 100% Rust nativo (Iced o Slint, a decidir).
 - [x] `chore/licencia-mit-apache`: Añadir `LICENSE-MIT`, `LICENSE-APACHE` y metadatos `license = "MIT OR Apache-2.0"`.
 - [ ] **Cumplimiento legal de licencias:** Incluir `AVISOS_TERCEROS.md` (con los avisos de copyright y licencias de Iced y todas las dependencias), comando `bhg licencia` en CLI y ventana **"Acerca de y Licencias"** en la GUI.
-- [ ] `docs/especificacion-formato-bhg`: Documentar el diseño binario exacto del formato `.bhg` v1 (cabecera mágica, bloques, índice final, cifrado, BLAKE3).
+- [x] `docs/especificacion-formato-bhg`: Documentar el diseño binario exacto del formato `.bhg` v1 en `docs/ESPECIFICACION_BHG.md` (cabecera mágica, bloques, índice final, cifrado, BLAKE3).
 
 ---
 
