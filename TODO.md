@@ -46,15 +46,15 @@
 
 ## Fase 2 — Formato propio de alto rendimiento (`.bhg`)
 
-- [ ] `feat/formato-bhg-base`:
-  - [ ] Cabecera binaria con firma mágica (`BHG\0`), versión de formato y banderas (*flags*).
-  - [ ] División en bloques independientes con compresión **Zstandard (`zstd`)** paralela mediante `rayon`.
-  - [ ] Perfiles configurables:
-    - [ ] **Rápido:** prioridad absoluta a velocidad (niveles bajos Zstd, bloques grandes).
-    - [ ] **Equilibrado:** mejor relación velocidad/tamaño por defecto.
-    - [ ] **Ultra:** máxima compresión (niveles altos Zstd, ventana amplia).
-  - [ ] Verificación de integridad ultrarrápida con **BLAKE3** por bloque y global.
-  - [ ] Índice central al final del archivo para **acceso aleatorio** (listar contenido y extraer archivos individuales sin descomprimir todo el archivo).
+- [x] `feat/formato-bhg-base`:
+  - [x] Cabecera binaria con firma mágica (`BHG\0`), versión de formato y banderas (*flags*).
+  - [x] División en bloques independientes con compresión **Zstandard (`zstd`)** paralela mediante `rayon`.
+  - [x] Perfiles configurables:
+    - [x] **Rápido:** prioridad absoluta a velocidad (niveles bajos Zstd, bloques grandes).
+    - [x] **Equilibrado:** mejor relación velocidad/tamaño por defecto.
+    - [x] **Ultra:** máxima compresión (niveles altos Zstd, ventana amplia).
+  - [x] Verificación de integridad ultrarrápida con **BLAKE3** por bloque y global.
+  - [x] Índice central al final del archivo para **acceso aleatorio** (listar contenido y extraer archivos individuales sin descomprimir todo el archivo).
 - [ ] `feat/formato-bhg-cifrado`:
   - [ ] Derivación de claves resistente a fuerza bruta con **Argon2id** + sal aleatoria.
   - [ ] Cifrado autenticado **XChaCha20-Poly1305** por bloque e índice cifrado (oculta nombres y estructura de archivos).
