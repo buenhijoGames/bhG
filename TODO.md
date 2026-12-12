@@ -72,8 +72,8 @@
   - [x] Preservación de metadatos y protección anti Zip Slip / Zip Bomb.
 - [x] `feat/formato-7z`:
   - [x] Compresión y descompresión `.7z` con `sevenz-rust2` y protección anti Zip Slip / Zip Bomb.
-- [ ] `feat/deteccion-automatica`:
-  - [ ] Detección inteligente de formato por **números mágicos** (firma binaria) con respaldo por extensión.
+- [x] `feat/deteccion-automatica`:
+  - [x] Detección inteligente de formato por **números mágicos** (firma binaria) con respaldo por extensión y fachada unificada `MotorBhg`.
 
 ---
 

@@ -15,6 +15,7 @@ pub mod formato_7z;
 pub mod formato_bhg;
 pub mod formato_tar;
 pub mod formato_zip;
+pub mod motor;
 pub mod opciones;
 pub mod progreso;
 pub mod rasgos;
@@ -25,6 +26,7 @@ pub use formato_7z::FormatoSieteZ;
 pub use formato_bhg::FormatoBhg;
 pub use formato_tar::{CompresionTar, FormatoTar};
 pub use formato_zip::FormatoZip;
+pub use motor::{MotorBhg, detectar_formato_archivo, detectar_formato_por_firma};
 pub use opciones::{
     FormatoArchivo, LimitesSeguridad, OpcionesCompresion, OpcionesExtraccion, PerfilCompresion,
     PoliticaEnlaces, PoliticaSobrescritura,
