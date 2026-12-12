@@ -31,11 +31,11 @@
 
 ## Fase 1 — Núcleo (`bhg_nucleo`) y seguridad
 
-- [ ] `feat/nucleo-tipos-y-errores`:
-  - [ ] Definir `ErrorBhg` (errores tipados y claros en español con `thiserror`).
-  - [ ] Definir `PerfilCompresion` (`Rapido`, `Equilibrado`, `Ultra`).
-  - [ ] Definir sistema de eventos y callbacks de progreso (`ProgresoOperacion`, cancelación segura vía `AtomicBool`).
-  - [ ] Definir rasgos (*traits*) comunes: `Archivador`, `Extractor`, `Inspector`.
+- [x] `feat/nucleo-tipos-y-errores`:
+  - [x] Definir `ErrorBhg` (errores tipados y claros en español, sin dependencias externas).
+  - [x] Definir `PerfilCompresion` (`Rapido`, `Equilibrado`, `Ultra`).
+  - [x] Definir sistema de eventos y callbacks de progreso (`ProgresoOperacion`, cancelación segura vía `AtomicBool`).
+  - [x] Definir rasgos (*traits*) comunes: `Archivador`, `Extractor`, `Inspector`.
 - [ ] `feat/nucleo-seguridad`:
   - [ ] Protección anti **Zip Slip** (normalización y validación estricta de rutas relativas, bloqueo de `..` y rutas absolutas).
   - [ ] Protección anti **Zip Bomb** (límite configurable de tamaño máximo y ratio de expansión).
