@@ -9,6 +9,7 @@
 //! - Protección integrada contra *Zip Slip* y *Zip Bombs*.
 
 pub mod binario;
+pub mod cifrado;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs::{self, File};
@@ -21,9 +22,13 @@ use walkdir::WalkDir;
 
 use crate::error::{ErrorBhg, ResultadoBhg};
 use crate::formato_bhg::binario::{
-    AlgoritmoBloque, BANDERA_METADATOS_UNIX, CabeceraBhg, CabeceraBloque, EntradaIndice,
-    IndiceCentral, PieBhg, SegmentoBloque, TAMANO_CABECERA, TAMANO_CABECERA_BLOQUE, TAMANO_PIE,
-    VERSION_MAYOR, VERSION_MENOR, tamano_bloque_para_perfil,
+    AlgoritmoBloque, BANDERA_CIFRADO, BANDERA_INDICE_CIFRADO, BANDERA_METADATOS_UNIX, CabeceraBhg,
+    CabeceraBloque, EntradaIndice, IndiceCentral, PieBhg, SegmentoBloque, TAMANO_CABECERA,
+    TAMANO_CABECERA_BLOQUE, TAMANO_PIE, VERSION_MAYOR, VERSION_MENOR, tamano_bloque_para_perfil,
+};
+use crate::formato_bhg::cifrado::{
+    ClaveMaestra, ParametrosCifrado, TAMANO_PARAMETROS_CIFRADO, cifrar_aead, construir_aad_bloque,
+    construir_aad_indice, descifrar_aead,
 };
 use crate::opciones::{OpcionesCompresion, OpcionesExtraccion, PoliticaSobrescritura};
 use crate::progreso::{ControlCancelacion, EtapaOperacion, ObservadorProgreso, ProgresoOperacion};
@@ -41,6 +46,8 @@ const BLOQUES_POR_LOTE_PARALELO: usize = 8;
 pub struct FormatoBhg {
     /// Permite sobrescribir el tamaño de bloque objetivo (útil para pruebas o ajustes avanzados).
     tamano_bloque_personalizado: Option<u32>,
+    /// Parámetros Argon2id personalizados `(memoria_kib, iteraciones, paralelismo)` para pruebas rápidas.
+    argon2_personalizado: Option<(u32, u32, u32)>,
 }
 
 impl FormatoBhg {
@@ -49,6 +56,7 @@ impl FormatoBhg {
     pub const fn nuevo() -> Self {
         Self {
             tamano_bloque_personalizado: None,
+            argon2_personalizado: None,
         }
     }
 
@@ -57,6 +65,17 @@ impl FormatoBhg {
     pub const fn con_tamano_bloque(tamano_bloque: u32) -> Self {
         Self {
             tamano_bloque_personalizado: Some(tamano_bloque),
+            argon2_personalizado: None,
+        }
+    }
+
+    /// Crea una instancia con tamaño de bloque y costes Argon2id reducidos (solo pruebas).
+    #[cfg(test)]
+    #[must_use]
+    pub const fn para_pruebas_rapidas(tamano_bloque: u32) -> Self {
+        Self {
+            tamano_bloque_personalizado: Some(tamano_bloque),
+            argon2_personalizado: Some((1024, 1, 1)),
         }
     }
 }
@@ -102,11 +121,18 @@ impl Archivador for FormatoBhg {
             ));
         }
 
-        if opciones.contrasena.is_some() {
-            return Err(ErrorBhg::FormatoNoSoportado(
-                "el cifrado en .bhg se habilitará en la rama feat/formato-bhg-cifrado".to_owned(),
-            ));
-        }
+        // Preparar cifrado autenticado (Argon2id + XChaCha20-Poly1305) si se proporcionó contraseña.
+        let contexto_cifrado = if let Some(contrasena) = opciones.contrasena.as_deref() {
+            let params = if let Some((mem, iter, par)) = self.argon2_personalizado {
+                ParametrosCifrado::generar_con_parametros(mem, iter, par)?
+            } else {
+                ParametrosCifrado::generar_por_defecto()?
+            };
+            let clave = params.derivar_clave(contrasena)?;
+            Some((params, clave))
+        } else {
+            None
+        };
 
         // 1. Escanear todas las rutas de origen.
         observador.actualizar(&ProgresoOperacion {
@@ -138,11 +164,14 @@ impl Archivador for FormatoBhg {
         let archivo_salida = File::create(destino)?;
         let mut escritor = BufWriter::with_capacity(256 * 1024, archivo_salida);
 
-        let banderas = if opciones.preservar_metadatos {
+        let mut banderas = if opciones.preservar_metadatos {
             BANDERA_METADATOS_UNIX
         } else {
             0
         };
+        if contexto_cifrado.is_some() {
+            banderas |= BANDERA_CIFRADO | BANDERA_INDICE_CIFRADO;
+        }
 
         let cabecera = CabeceraBhg {
             version_mayor: VERSION_MAYOR,
@@ -152,8 +181,16 @@ impl Archivador for FormatoBhg {
             algoritmo_defecto: AlgoritmoBloque::Zstd,
             tamano_bloque_objetivo: tamano_bloque,
         };
-        escritor.write_all(&cabecera.a_bytes())?;
+        let cabecera_bytes = cabecera.a_bytes();
+        escritor.write_all(&cabecera_bytes)?;
         let mut desplazamiento_actual = u64::try_from(TAMANO_CABECERA).unwrap_or(32);
+
+        if let Some((ref params, _)) = contexto_cifrado {
+            escritor.write_all(&params.a_bytes())?;
+            desplazamiento_actual = desplazamiento_actual
+                .saturating_add(u64::try_from(TAMANO_PARAMETROS_CIFRADO).unwrap_or(48));
+        }
+        let clave_ref = contexto_cifrado.as_ref().map(|(_, clave)| clave);
 
         // 3. Empaquetar entradas en bloques y comprimir por lotes en paralelo.
         let mut tabla_bloques: Vec<u64> = Vec::new();
@@ -241,6 +278,8 @@ impl Archivador for FormatoBhg {
                                         &mut lote_bloques,
                                         nivel_zstd,
                                         opciones.hilos,
+                                        &cabecera_bytes,
+                                        clave_ref,
                                         &mut escritor,
                                         &mut desplazamiento_actual,
                                         &mut tabla_bloques,
@@ -293,13 +332,15 @@ impl Archivador for FormatoBhg {
                 &mut lote_bloques,
                 nivel_zstd,
                 opciones.hilos,
+                &cabecera_bytes,
+                clave_ref,
                 &mut escritor,
                 &mut desplazamiento_actual,
                 &mut tabla_bloques,
             )?;
         }
 
-        // 4. Serializar, comprimir y escribir índice central + pie fijo.
+        // 4. Serializar, comprimir (y cifrar si aplica) índice central + pie fijo.
         observador.actualizar(&ProgresoOperacion {
             etapa: EtapaOperacion::Finalizando,
             bytes_procesados: bytes_totales,
@@ -313,21 +354,29 @@ impl Archivador for FormatoBhg {
             tabla_bloques,
             entradas: entradas_indice,
         };
+        let total_bloques = u64::try_from(indice.tabla_bloques.len()).unwrap_or(0);
         let indice_sin_comprimir = indice.a_bytes()?;
         let indice_comprimido = zstd::bulk::compress(&indice_sin_comprimir, 6)
             .map_err(|e| ErrorBhg::Compresion(format!("error comprimiendo índice central: {e}")))?;
 
+        let (nonce_indice, indice_almacenado) = if let Some(clave) = clave_ref {
+            let aad_indice = construir_aad_indice(&cabecera_bytes, total_bloques);
+            cifrar_aead(clave, &indice_comprimido, &aad_indice)?
+        } else {
+            ([0u8; 24], indice_comprimido)
+        };
+
         let offset_indice = desplazamiento_actual;
-        escritor.write_all(&indice_comprimido)?;
+        escritor.write_all(&indice_almacenado)?;
         desplazamiento_actual = desplazamiento_actual
-            .saturating_add(u64::try_from(indice_comprimido.len()).unwrap_or(0));
+            .saturating_add(u64::try_from(indice_almacenado.len()).unwrap_or(0));
 
         let pie = PieBhg {
             offset_indice,
-            tamano_indice_almacenado: u64::try_from(indice_comprimido.len()).unwrap_or(0),
+            tamano_indice_almacenado: u64::try_from(indice_almacenado.len()).unwrap_or(0),
             tamano_indice_original: u64::try_from(indice_sin_comprimir.len()).unwrap_or(0),
-            total_bloques: u64::try_from(indice.tabla_bloques.len()).unwrap_or(0),
-            nonce_indice: [0u8; 24],
+            total_bloques,
+            nonce_indice,
             version_pie: 1,
         };
         escritor.write_all(&pie.a_bytes())?;
@@ -346,13 +395,10 @@ impl Archivador for FormatoBhg {
 }
 
 impl Inspector for FormatoBhg {
-    fn listar(
-        &self,
-        origen: &Path,
-        _contrasena: Option<&str>,
-    ) -> ResultadoBhg<Vec<EntradaArchivo>> {
+    fn listar(&self, origen: &Path, contrasena: Option<&str>) -> ResultadoBhg<Vec<EntradaArchivo>> {
         let mut archivo = BufReader::new(File::open(origen)?);
-        let (cabecera, indice) = leer_cabecera_e_indice(&mut archivo)?;
+        let (cabecera, _cabecera_bytes, _clave, indice) =
+            leer_cabecera_e_indice(&mut archivo, contrasena)?;
 
         let cifrado = cabecera.esta_cifrado();
         let entradas = indice
@@ -376,18 +422,19 @@ impl Inspector for FormatoBhg {
     fn verificar(
         &self,
         origen: &Path,
-        _contrasena: Option<&str>,
+        contrasena: Option<&str>,
         observador: &dyn ObservadorProgreso,
         cancelacion: &ControlCancelacion,
     ) -> ResultadoBhg<ResumenOperacion> {
         let inicio = Instant::now();
         let mut archivo = BufReader::new(File::open(origen)?);
-        let (_cabecera, indice) = leer_cabecera_e_indice(&mut archivo)?;
+        let (_cabecera, cabecera_bytes, clave, indice) =
+            leer_cabecera_e_indice(&mut archivo, contrasena)?;
 
         let bytes_totales: u64 = indice.entradas.iter().map(|e| e.tamano_original).sum();
         let archivos_totales = u64::try_from(indice.entradas.len()).unwrap_or(u64::MAX);
 
-        // Descomprimir y verificar todos los bloques por lotes.
+        // Descomprimir y verificar todos los bloques.
         let mut bloques_descomprimidos: BTreeMap<u64, Vec<u8>> = BTreeMap::new();
         let total_bloques = u64::try_from(indice.tabla_bloques.len()).unwrap_or(0);
         let mut bytes_comprimidos_leidos: u64 = 0;
@@ -396,8 +443,13 @@ impl Inspector for FormatoBhg {
             if cancelacion.esta_cancelado() {
                 return Err(ErrorBhg::OperacionCancelada);
             }
-            let (datos, leidos_comp) =
-                leer_y_descomprimir_bloque(&mut archivo, &indice, id_bloque)?;
+            let (datos, leidos_comp) = leer_y_descomprimir_bloque(
+                &mut archivo,
+                &indice,
+                id_bloque,
+                &cabecera_bytes,
+                clave.as_ref(),
+            )?;
             bytes_comprimidos_leidos = bytes_comprimidos_leidos.saturating_add(leidos_comp);
             bloques_descomprimidos.insert(id_bloque, datos);
         }
@@ -469,7 +521,8 @@ impl Extractor for FormatoBhg {
         fs::create_dir_all(destino)?;
 
         let mut archivo = BufReader::new(File::open(origen)?);
-        let (_cabecera, indice) = leer_cabecera_e_indice(&mut archivo)?;
+        let (_cabecera, cabecera_bytes, clave, indice) =
+            leer_cabecera_e_indice(&mut archivo, opciones.contrasena.as_deref())?;
 
         // Aplicar filtro de extracción selectiva si fue solicitado.
         let filtro: Option<HashSet<&str>> = opciones
@@ -517,11 +570,17 @@ impl Extractor for FormatoBhg {
                 bloques_crudos.push((cab_bloque, carga_util));
             }
 
-            // Descompresión y verificación BLAKE3 en paralelo con Rayon.
+            // Descompresión, descifrado y verificación en paralelo con Rayon.
+            let clave_ref = clave.as_ref();
             let descomprimidos: ResultadoBhg<Vec<(u64, Vec<u8>)>> = bloques_crudos
                 .into_par_iter()
                 .map(|(cab_bloque, carga_util)| {
-                    let datos = descomprimir_y_verificar_bloque(&cab_bloque, &carga_util)?;
+                    let datos = descomprimir_y_verificar_bloque(
+                        &cab_bloque,
+                        &carga_util,
+                        &cabecera_bytes,
+                        clave_ref,
+                    )?;
                     Ok((cab_bloque.id_bloque, datos))
                 })
                 .collect();
@@ -624,11 +683,15 @@ impl Extractor for FormatoBhg {
     }
 }
 
-/// Comprime un lote de bloques en paralelo usando Rayon y los escribe en orden al disco.
+/// Comprime (y cifra si aplica) un lote de bloques en paralelo usando Rayon
+/// y los escribe en orden al disco.
+#[allow(clippy::too_many_arguments)]
 fn volcar_lote_bloques<W: Write>(
     lote: &mut Vec<BloquePendiente>,
     nivel_zstd: i32,
     hilos: Option<usize>,
+    cabecera_bytes: &[u8; TAMANO_CABECERA],
+    clave: Option<&ClaveMaestra>,
     escritor: &mut W,
     desplazamiento_actual: &mut u64,
     tabla_bloques: &mut Vec<u64>,
@@ -638,7 +701,7 @@ fn volcar_lote_bloques<W: Write>(
     let comprimir_todos = || -> ResultadoBhg<Vec<BloqueComprimido>> {
         pendientes
             .into_par_iter()
-            .map(|bloque| comprimir_un_bloque(bloque, nivel_zstd))
+            .map(|bloque| comprimir_un_bloque(bloque, nivel_zstd, cabecera_bytes, clave))
             .collect()
     };
 
@@ -670,9 +733,14 @@ fn volcar_lote_bloques<W: Write>(
     Ok(())
 }
 
-/// Comprime un bloque individual con Zstd de forma adaptativa y calcula su BLAKE3.
-fn comprimir_un_bloque(bloque: BloquePendiente, nivel_zstd: i32) -> ResultadoBhg<BloqueComprimido> {
-    let hash_blake3 = *blake3::hash(&bloque.datos).as_bytes();
+/// Comprime un bloque individual con Zstd de forma adaptativa y, si existe clave,
+/// lo cifra con `XChaCha20-Poly1305` vinculado mediante AAD.
+fn comprimir_un_bloque(
+    bloque: BloquePendiente,
+    nivel_zstd: i32,
+    cabecera_bytes: &[u8; TAMANO_CABECERA],
+    clave: Option<&ClaveMaestra>,
+) -> ResultadoBhg<BloqueComprimido> {
     let tamano_original = u32::try_from(bloque.datos.len())
         .map_err(|_| ErrorBhg::Compresion("bloque supera el tamaño máximo u32".to_owned()))?;
 
@@ -680,11 +748,29 @@ fn comprimir_un_bloque(bloque: BloquePendiente, nivel_zstd: i32) -> ResultadoBhg
         ErrorBhg::Compresion(format!("error Zstd en bloque {}: {e}", bloque.id_bloque))
     })?;
 
-    // Compresión adaptativa: si Zstd no ahorra espacio, almacenar sin compresión.
-    let (algoritmo, carga_util) = if comprimido.len() < bloque.datos.len() {
+    // Calcular hash en claro solo cuando el bloque no va cifrado (en modo cifrado se usa ceros).
+    let hash_claro = if clave.is_none() {
+        *blake3::hash(&bloque.datos).as_bytes()
+    } else {
+        [0u8; 32]
+    };
+
+    // Compresión adaptativa: si Zstd no ahorra espacio, mover los datos originales sin copiar.
+    let (algoritmo, carga_clara) = if comprimido.len() < bloque.datos.len() {
         (AlgoritmoBloque::Zstd, comprimido)
     } else {
         (AlgoritmoBloque::SinCompresion, bloque.datos)
+    };
+
+    let (nonce_aead, hash_blake3, carga_util) = if let Some(clave_maestra) = clave {
+        // En modo cifrado no se guarda el BLAKE3 en claro (evita filtrar contenido repetido).
+        // La integridad queda autenticada por Poly1305 y por el BLAKE3 de cada archivo en el índice cifrado.
+        let aad =
+            construir_aad_bloque(cabecera_bytes, bloque.id_bloque, tamano_original, algoritmo);
+        let (nonce, cifrado) = cifrar_aead(clave_maestra, &carga_clara, &aad)?;
+        (nonce, [0u8; 32], cifrado)
+    } else {
+        ([0u8; 24], hash_claro, carga_clara)
     };
 
     let tamano_almacenado = u32::try_from(carga_util.len())
@@ -695,7 +781,7 @@ fn comprimir_un_bloque(bloque: BloquePendiente, nivel_zstd: i32) -> ResultadoBhg
         tamano_original,
         tamano_almacenado,
         algoritmo,
-        nonce_aead: [0u8; 24],
+        nonce_aead,
         hash_blake3,
     };
 
@@ -705,10 +791,16 @@ fn comprimir_un_bloque(bloque: BloquePendiente, nivel_zstd: i32) -> ResultadoBhg
     })
 }
 
-/// Lee la cabecera fija y el índice central desde un archivo `.bhg`.
+/// Lee la cabecera fija, parámetros de cifrado opcionales y el índice central desde un `.bhg`.
 fn leer_cabecera_e_indice<R: Read + Seek>(
     lector: &mut R,
-) -> ResultadoBhg<(CabeceraBhg, IndiceCentral)> {
+    contrasena: Option<&str>,
+) -> ResultadoBhg<(
+    CabeceraBhg,
+    [u8; TAMANO_CABECERA],
+    Option<ClaveMaestra>,
+    IndiceCentral,
+)> {
     let tamano_archivo = lector.seek(SeekFrom::End(0))?;
     let minimo = u64::try_from(TAMANO_CABECERA + TAMANO_PIE).unwrap_or(96);
     if tamano_archivo < minimo {
@@ -722,9 +814,15 @@ fn leer_cabecera_e_indice<R: Read + Seek>(
     lector.read_exact(&mut buf_cab)?;
     let cabecera = CabeceraBhg::desde_bytes(&buf_cab)?;
 
-    if cabecera.esta_cifrado() {
-        return Err(ErrorBhg::ContrasenaRequerida);
-    }
+    let clave = if cabecera.esta_cifrado() {
+        let pass = contrasena.ok_or(ErrorBhg::ContrasenaRequerida)?;
+        let mut buf_params = [0u8; TAMANO_PARAMETROS_CIFRADO];
+        lector.read_exact(&mut buf_params)?;
+        let params = ParametrosCifrado::desde_bytes(&buf_params)?;
+        Some(params.derivar_clave(pass)?)
+    } else {
+        None
+    };
 
     let offset_pie = i64::try_from(TAMANO_PIE).unwrap_or(64);
     lector.seek(SeekFrom::End(-offset_pie))?;
@@ -746,8 +844,21 @@ fn leer_cabecera_e_indice<R: Read + Seek>(
     let len_almacenado = usize::try_from(pie.tamano_indice_almacenado).map_err(|_| {
         ErrorBhg::ArchivoCorrupto("tamaño de índice almacenado fuera de rango".to_owned())
     })?;
-    let mut indice_comprimido = vec![0u8; len_almacenado];
-    lector.read_exact(&mut indice_comprimido)?;
+    let mut indice_almacenado = vec![0u8; len_almacenado];
+    lector.read_exact(&mut indice_almacenado)?;
+
+    let indice_comprimido = if (cabecera.banderas & BANDERA_INDICE_CIFRADO) != 0 {
+        let clave_maestra = clave.as_ref().ok_or(ErrorBhg::ContrasenaRequerida)?;
+        let aad_indice = construir_aad_indice(&buf_cab, pie.total_bloques);
+        descifrar_aead(
+            clave_maestra,
+            &pie.nonce_indice,
+            &indice_almacenado,
+            &aad_indice,
+        )?
+    } else {
+        indice_almacenado
+    };
 
     let cap_original = usize::try_from(pie.tamano_indice_original).map_err(|_| {
         ErrorBhg::ArchivoCorrupto("tamaño original de índice fuera de rango".to_owned())
@@ -758,7 +869,7 @@ fn leer_cabecera_e_indice<R: Read + Seek>(
         })?;
 
     let indice = IndiceCentral::desde_bytes(&indice_descomprimido)?;
-    Ok((cabecera, indice))
+    Ok((cabecera, buf_cab, clave, indice))
 }
 
 /// Lee la cabecera y carga útil comprimida de un bloque por su `id_bloque`.
@@ -795,18 +906,34 @@ fn leer_bloque_crudo<R: Read + Seek>(
     Ok((cab, carga))
 }
 
-/// Descomprime un bloque y verifica su huella BLAKE3.
+/// Descifra (si aplica), descomprime un bloque y verifica su integridad.
 fn descomprimir_y_verificar_bloque(
     cab: &CabeceraBloque,
     carga_util: &[u8],
+    cabecera_bytes: &[u8; TAMANO_CABECERA],
+    clave: Option<&ClaveMaestra>,
 ) -> ResultadoBhg<Vec<u8>> {
+    let carga_clara_propia;
+    let carga_clara: &[u8] = if let Some(clave_maestra) = clave {
+        let aad = construir_aad_bloque(
+            cabecera_bytes,
+            cab.id_bloque,
+            cab.tamano_original,
+            cab.algoritmo,
+        );
+        carga_clara_propia = descifrar_aead(clave_maestra, &cab.nonce_aead, carga_util, &aad)?;
+        &carga_clara_propia
+    } else {
+        carga_util
+    };
+
     let datos = match cab.algoritmo {
-        AlgoritmoBloque::SinCompresion => carga_util.to_vec(),
+        AlgoritmoBloque::SinCompresion => carga_clara.to_vec(),
         AlgoritmoBloque::Zstd => {
             let cap = usize::try_from(cab.tamano_original).map_err(|_| {
                 ErrorBhg::ArchivoCorrupto("tamaño original de bloque fuera de rango".to_owned())
             })?;
-            zstd::bulk::decompress(carga_util, cap).map_err(|e| {
+            zstd::bulk::decompress(carga_clara, cap).map_err(|e| {
                 ErrorBhg::Descompresion(format!("error Zstd en bloque {}: {e}", cab.id_bloque))
             })?
         }
@@ -819,26 +946,30 @@ fn descomprimir_y_verificar_bloque(
         )));
     }
 
-    let hash_actual = *blake3::hash(&datos).as_bytes();
-    if hash_actual != cab.hash_blake3 {
-        return Err(ErrorBhg::IntegridadInvalida {
-            entrada: format!("<bloque #{}>", cab.id_bloque),
-            detalle: "la huella BLAKE3 del bloque no coincide".to_owned(),
-        });
+    if clave.is_none() {
+        let hash_actual = *blake3::hash(&datos).as_bytes();
+        if hash_actual != cab.hash_blake3 {
+            return Err(ErrorBhg::IntegridadInvalida {
+                entrada: format!("<bloque #{}>", cab.id_bloque),
+                detalle: "la huella BLAKE3 del bloque no coincide".to_owned(),
+            });
+        }
     }
 
     Ok(datos)
 }
 
-/// Lee, descomprime y verifica un bloque individual devolviendo también los bytes comprimidos leídos.
+/// Lee, descifra/descomprime y verifica un bloque individual devolviendo los bytes comprimidos leídos.
 fn leer_y_descomprimir_bloque<R: Read + Seek>(
     lector: &mut R,
     indice: &IndiceCentral,
     id_bloque: u64,
+    cabecera_bytes: &[u8; TAMANO_CABECERA],
+    clave: Option<&ClaveMaestra>,
 ) -> ResultadoBhg<(Vec<u8>, u64)> {
     let (cab, carga) = leer_bloque_crudo(lector, indice, id_bloque)?;
     let bytes_comp = u64::from(cab.tamano_almacenado);
-    let datos = descomprimir_y_verificar_bloque(&cab, &carga)?;
+    let datos = descomprimir_y_verificar_bloque(&cab, &carga, cabecera_bytes, clave)?;
     Ok((datos, bytes_comp))
 }
 
@@ -1208,6 +1339,99 @@ mod pruebas {
             &cancelacion,
         );
         assert!(matches!(res, Err(ErrorBhg::OperacionCancelada)));
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn roundtrip_cifrado_oculta_nombres_y_rechaza_clave_incorrecta() {
+        let base = crear_dir_temporal("cifrado");
+        let origen = base.join("boveda");
+        fs::create_dir_all(&origen).expect("crear carpeta origen");
+
+        let nombre_secreto = "plano_secreto_buenhijo.txt";
+        let contenido_secreto =
+            "Información confidencial cifrada con Argon2id + XChaCha20-Poly1305. ".repeat(150);
+        fs::write(origen.join(nombre_secreto), &contenido_secreto).expect("escribir secreto");
+
+        let archivo_bhg = base.join("boveda.bhg");
+        let motor = FormatoBhg::para_pruebas_rapidas(4096);
+        let cancelacion = ControlCancelacion::nuevo();
+        let clave_buena = "buenhijoGames-2026!";
+
+        motor
+            .comprimir(
+                &[origen.as_path()],
+                &archivo_bhg,
+                &OpcionesCompresion {
+                    contrasena: Some(clave_buena.to_owned()),
+                    ..OpcionesCompresion::default()
+                },
+                &ObservadorVacio,
+                &cancelacion,
+            )
+            .expect("compresión cifrada exitosa");
+
+        // Verificar que el nombre del archivo NO aparece en claro dentro del .bhg.
+        let crudo = fs::read(&archivo_bhg).expect("leer .bhg cifrado");
+        assert!(
+            !crudo
+                .windows(nombre_secreto.len())
+                .any(|w| w == nombre_secreto.as_bytes()),
+            "el nombre del archivo no debe filtrarse en texto plano"
+        );
+
+        // Sin contraseña debe devolver ContrasenaRequerida.
+        assert!(matches!(
+            motor.listar(&archivo_bhg, None),
+            Err(ErrorBhg::ContrasenaRequerida)
+        ));
+
+        // Con contraseña incorrecta debe devolver ContrasenaIncorrecta.
+        assert!(matches!(
+            motor.listar(&archivo_bhg, Some("clave-falsa")),
+            Err(ErrorBhg::ContrasenaIncorrecta)
+        ));
+
+        // Con contraseña correcta: listar, verificar y extraer deben funcionar perfectamente.
+        let listado = motor
+            .listar(&archivo_bhg, Some(clave_buena))
+            .expect("listado cifrado exitoso");
+        assert!(listado.iter().all(|e| e.cifrado));
+        assert!(
+            listado
+                .iter()
+                .any(|e| e.ruta == format!("boveda/{nombre_secreto}"))
+        );
+
+        motor
+            .verificar(
+                &archivo_bhg,
+                Some(clave_buena),
+                &ObservadorVacio,
+                &cancelacion,
+            )
+            .expect("verificación cifrada exitosa");
+
+        let destino = base.join("extraido");
+        motor
+            .extraer(
+                &archivo_bhg,
+                &destino,
+                &OpcionesExtraccion {
+                    contrasena: Some(clave_buena.to_owned()),
+                    ..OpcionesExtraccion::default()
+                },
+                &ObservadorVacio,
+                &cancelacion,
+            )
+            .expect("extracción cifrada exitosa");
+
+        assert_eq!(
+            fs::read_to_string(destino.join("boveda").join(nombre_secreto))
+                .expect("leer archivo extraído"),
+            contenido_secreto
+        );
 
         let _ = fs::remove_dir_all(&base);
     }

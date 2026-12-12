@@ -55,10 +55,10 @@
     - [x] **Ultra:** máxima compresión (niveles altos Zstd, ventana amplia).
   - [x] Verificación de integridad ultrarrápida con **BLAKE3** por bloque y global.
   - [x] Índice central al final del archivo para **acceso aleatorio** (listar contenido y extraer archivos individuales sin descomprimir todo el archivo).
-- [ ] `feat/formato-bhg-cifrado`:
-  - [ ] Derivación de claves resistente a fuerza bruta con **Argon2id** + sal aleatoria.
-  - [ ] Cifrado autenticado **XChaCha20-Poly1305** por bloque e índice cifrado (oculta nombres y estructura de archivos).
-  - [ ] Borrado seguro de claves en memoria (`zeroize`).
+- [x] `feat/formato-bhg-cifrado`:
+  - [x] Derivación de claves resistente a fuerza bruta con **Argon2id** + sal aleatoria.
+  - [x] Cifrado autenticado **XChaCha20-Poly1305** por bloque e índice cifrado (oculta nombres y estructura de archivos).
+  - [x] Borrado seguro de claves en memoria (`zeroize`).
 
 ---
 
