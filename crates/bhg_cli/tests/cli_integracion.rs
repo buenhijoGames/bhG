@@ -106,3 +106,16 @@ fn comando_licencia_muestra_mit_apache_y_avisos_iced() {
     assert!(stdout.contains("iced"));
     assert!(stdout.contains("buenhijoGames"));
 }
+
+#[test]
+fn comando_autocompletado_genera_scripts_para_shells() {
+    for shell in ["powershell", "bash", "zsh", "fish"] {
+        let out = ejecutar_bhg(&["autocompletado", shell]);
+        assert!(out.status.success(), "falló autocompletado para {shell}");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            stdout.contains("bhg") && stdout.contains("comprimir"),
+            "salida inesperada de autocompletado para {shell}"
+        );
+    }
+}

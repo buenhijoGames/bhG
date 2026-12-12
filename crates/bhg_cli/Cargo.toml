@@ -16,5 +16,9 @@ workspace = true
 [dependencies]
 bhg_nucleo = { path = "../bhg_nucleo" }
 clap = { workspace = true }
+clap_complete = { workspace = true }
 ctrlc = { workspace = true }
 indicatif = { workspace = true }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
