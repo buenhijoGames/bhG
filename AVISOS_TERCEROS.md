@@ -25,6 +25,7 @@ Este proyecto utiliza los siguientes componentes de código abierto, todos ellos
 | `ctrlc` | Cancelación segura mediante señal `Ctrl+C` | MIT OR Apache-2.0 |
 | `iced` | Interfaz gráfica de escritorio 100% Rust nativo con aceleración GPU | MIT |
 | `rfd` | Diálogos nativos multiplataforma de selección de archivos y carpetas | MIT |
+| `winresource` | Incrustación de icono y metadatos nativos en el ejecutable de Windows | MIT |
 
 ## Cumplimiento de licencia MIT (Iced y componentes MIT)
 
