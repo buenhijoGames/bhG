@@ -4,6 +4,7 @@ description = "Interfaz de línea de comandos (CLI) para bhG."
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
+license.workspace = true
 
 [[bin]]
 name = "bhg"

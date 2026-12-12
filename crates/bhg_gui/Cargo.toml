@@ -4,6 +4,7 @@ description = "Interfaz gráfica de escritorio 100% Rust nativo para bhG."
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
+license.workspace = true
 
 [[bin]]
 name = "bhg-gui"

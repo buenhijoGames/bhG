@@ -23,6 +23,8 @@
   - [x] `crates/bhg_nucleo` — Motor de compresión, descompresión, cifrado, validación de seguridad e informes de progreso.
   - [x] `crates/bhg_cli` — Interfaz de línea de comandos (`bhg`) rápida y elegante.
   - [x] `crates/bhg_gui` — Interfaz gráfica 100% Rust nativo (Iced o Slint, a decidir).
+- [x] `chore/licencia-mit-apache`: Añadir `LICENSE-MIT`, `LICENSE-APACHE` y metadatos `license = "MIT OR Apache-2.0"`.
+- [ ] **Cumplimiento legal de licencias:** Incluir `AVISOS_TERCEROS.md` (con los avisos de copyright y licencias de Iced y todas las dependencias), comando `bhg licencia` en CLI y ventana **"Acerca de y Licencias"** en la GUI.
 - [ ] `docs/especificacion-formato-bhg`: Documentar el diseño binario exacto del formato `.bhg` v1 (cabecera mágica, bloques, índice final, cifrado, BLAKE3).
 
 ---
@@ -87,7 +89,7 @@
 
 ## Fase 5 — Interfaz gráfica de gran belleza (`bhg_gui`)
 
-- [ ] **Decisión pendiente:** Elegir framework 100% Rust nativo (**Iced** vs **Slint**).
+- [x] **Framework elegido:** **Iced** (100% Rust nativo, licencia MIT, aceleración GPU).
 - [ ] `feat/gui-sistema-diseno`:
   - [ ] Paleta de colores cuidada (tema oscuro elegante + tema claro), tipografía limpia, iconografía vectorial e identidad visual de **bhG**.
   - [ ] Diseño adaptable y fluido con animaciones sutiles.
