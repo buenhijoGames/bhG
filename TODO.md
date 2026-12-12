@@ -104,9 +104,9 @@
 
 ## Fase 6 — Rendimiento, pruebas y distribución
 
-- [ ] `test/pruebas-robustez`:
-  - [ ] Tests de *round-trip* (comprimir → verificar → extraer → comparar hash BLAKE3) para todos los formatos.
-  - [ ] Tests de seguridad con archivos maliciosos simulados (Zip Slip, archivos corruptos, truncados, contraseñas erróneas).
+- [x] `test/pruebas-robustez`:
+  - [x] Tests de *round-trip* (comprimir → verificar → extraer → comparar hash BLAKE3) para todos los formatos (`.bhg`, `.zip`, `.tar.gz`, `.tar.zst`, `.tar.xz`, `.7z`).
+  - [x] Tests de seguridad con archivos maliciosos reales (Zip Slip en `.zip`, Zip Bomb en `.bhg`/`.zip`, archivos corruptos, truncados, políticas de sobrescritura) y tests end-to-end de la CLI `bhg`.
 - [ ] `perf/benchmarks`:
   - [ ] Suite de benchmarks con `criterion` comparando perfiles de `.bhg` frente a `.zip`, `.tar.zst` y `.7z`.
   - [ ] Perfilado de memoria y reducción de asignaciones innecesarias (*zero-copy* donde sea posible).

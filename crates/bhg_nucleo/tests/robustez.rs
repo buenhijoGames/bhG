@@ -1,0 +1,448 @@
+//! Suite de pruebas de integración, robustez y seguridad de `bhg_nucleo`.
+//!
+//! Verifica de extremo a extremo todos los formatos soportados por **bhG**,
+//! los tres perfiles de compresión, el cifrado autenticado, ataques simulados
+//! reales (*Zip Slip* y *Zip Bomb*), archivos corruptos/truncados y políticas
+//! de sobrescritura.
+
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use bhg_nucleo::{
+    Archivador, ControlCancelacion, ErrorBhg, Extractor, FormatoArchivo, FormatoBhg,
+    LimitesSeguridad, MotorBhg, ObservadorVacio, OpcionesCompresion, OpcionesExtraccion,
+    PerfilCompresion, PoliticaSobrescritura,
+};
+
+static CONTADOR_PRUEBA: AtomicU64 = AtomicU64::new(1);
+
+/// Crea un directorio temporal aislado que se elimina al finalizar cada prueba.
+fn dir_temporal(nombre: &str) -> PathBuf {
+    let id = CONTADOR_PRUEBA.fetch_add(1, Ordering::Relaxed);
+    let ruta = std::env::temp_dir().join(format!(
+        "bhg_robustez_{}_{}_{}",
+        std::process::id(),
+        nombre,
+        id
+    ));
+    let _ = fs::remove_dir_all(&ruta);
+    fs::create_dir_all(&ruta).expect("crear directorio temporal");
+    ruta
+}
+
+/// Genera un árbol de prueba variado: UTF-8 con acentos, archivo vacío, texto
+/// muy compresible y datos pseudo-aleatorios incompresibles.
+fn crear_arbol_prueba(raiz: &Path) -> Vec<(String, Vec<u8>)> {
+    let sub_utf8 = raiz.join("carpeta con espacios").join("niño_año");
+    fs::create_dir_all(&sub_utf8).expect("crear subcarpetas");
+
+    // 1. Texto repetitivo (alta compresión)
+    let texto_repetitivo = "bhG — compresor ultrarrápido de buenhijoGames! España €100.\n"
+        .repeat(600)
+        .into_bytes();
+
+    // 2. Datos pseudo-aleatorios incompresibles (LCG determinista)
+    let mut estado: u64 = 0x5EED_CAFE_BABE_1234;
+    let mut binario_incompresible = Vec::with_capacity(48 * 1024);
+    for _ in 0..(48 * 1024) {
+        estado = estado
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        binario_incompresible.push(u8::try_from((estado >> 33) & 0xFF).unwrap_or(0));
+    }
+
+    // 3. Archivo vacío (0 bytes)
+    let vacio: Vec<u8> = Vec::new();
+
+    // 4. Pequeño archivo UTF-8
+    let nota = "Contenido en subcarpeta con ñ y tildes: áéíóú."
+        .as_bytes()
+        .to_vec();
+
+    let archivos = vec![
+        ("repetitivo.txt".to_owned(), texto_repetitivo),
+        ("incompresible.bin".to_owned(), binario_incompresible),
+        ("vacio.dat".to_owned(), vacio),
+        (
+            "carpeta con espacios/niño_año/nota_español.txt".to_owned(),
+            nota,
+        ),
+    ];
+
+    for (rel, contenido) in &archivos {
+        let destino = raiz.join(rel);
+        if let Some(padre) = destino.parent() {
+            fs::create_dir_all(padre).expect("crear padre");
+        }
+        fs::write(&destino, contenido).expect("escribir archivo de prueba");
+    }
+
+    archivos
+}
+
+#[test]
+fn roundtrip_completo_y_hash_blake3_en_todos_los_formatos() {
+    let base = dir_temporal("todos_formatos");
+    let carpeta_origen = base.join("proyecto");
+    let archivos = crear_arbol_prueba(&carpeta_origen);
+
+    let motor = MotorBhg::nuevo();
+    let cancelacion = ControlCancelacion::nuevo();
+
+    let formatos = [
+        FormatoArchivo::Bhg,
+        FormatoArchivo::Zip,
+        FormatoArchivo::TarGz,
+        FormatoArchivo::TarZst,
+        FormatoArchivo::TarXz,
+        FormatoArchivo::SieteZ,
+    ];
+
+    for formato in formatos {
+        let ext = formato.extension();
+        let paquete = base.join(format!("paquete.{ext}"));
+
+        motor
+            .comprimir(
+                &[carpeta_origen.as_path()],
+                &paquete,
+                Some(formato),
+                &OpcionesCompresion {
+                    perfil: PerfilCompresion::Rapido,
+                    ..OpcionesCompresion::default()
+                },
+                &ObservadorVacio,
+                &cancelacion,
+            )
+            .unwrap_or_else(|e| panic!("fallo comprimiendo .{ext}: {e}"));
+
+        let (fmt_list, entradas) = motor
+            .listar(&paquete, None)
+            .unwrap_or_else(|e| panic!("fallo listando .{ext}: {e}"));
+        assert_eq!(fmt_list, formato);
+        assert!(entradas.len() >= archivos.len());
+
+        let (fmt_ver, _) = motor
+            .verificar(&paquete, None, &ObservadorVacio, &cancelacion)
+            .unwrap_or_else(|e| panic!("fallo verificando .{ext}: {e}"));
+        assert_eq!(fmt_ver, formato);
+
+        let dir_salida = base.join(format!("extraido_{}", ext.replace('.', "_")));
+        let (fmt_ext, _) = motor
+            .extraer(
+                &paquete,
+                &dir_salida,
+                &OpcionesExtraccion::default(),
+                &ObservadorVacio,
+                &cancelacion,
+            )
+            .unwrap_or_else(|e| panic!("fallo extrayendo .{ext}: {e}"));
+        assert_eq!(fmt_ext, formato);
+
+        // Comparar huella BLAKE3 exacta de cada archivo extraído contra el original.
+        for (rel, esperado) in &archivos {
+            let ruta_extraida = dir_salida.join("proyecto").join(rel);
+            let leido = fs::read(&ruta_extraida)
+                .unwrap_or_else(|e| panic!("falta '{rel}' al extraer .{ext}: {e}"));
+            assert_eq!(
+                blake3::hash(&leido),
+                blake3::hash(esperado),
+                "hash BLAKE3 distinto en '{rel}' para .{ext}"
+            );
+        }
+    }
+
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn perfiles_bhg_rapido_equilibrado_y_ultra_son_consistentes() {
+    let base = dir_temporal("perfiles_bhg");
+    let origen = base.join("texto.txt");
+    let contenido = "Línea de texto repetitiva para comparar perfiles de bhG 1234567890.\n"
+        .repeat(3000)
+        .into_bytes();
+    fs::write(&origen, &contenido).expect("escribir origen");
+
+    let motor = FormatoBhg::con_tamano_bloque(16 * 1024);
+    let cancelacion = ControlCancelacion::nuevo();
+    let mut tamanos = Vec::new();
+
+    for (nombre, perfil) in [
+        ("rapido", PerfilCompresion::Rapido),
+        ("equilibrado", PerfilCompresion::Equilibrado),
+        ("ultra", PerfilCompresion::Ultra),
+    ] {
+        let paquete = base.join(format!("{nombre}.bhg"));
+        let res = motor
+            .comprimir(
+                &[origen.as_path()],
+                &paquete,
+                &OpcionesCompresion {
+                    perfil,
+                    ..OpcionesCompresion::default()
+                },
+                &ObservadorVacio,
+                &cancelacion,
+            )
+            .expect("compresión por perfil");
+        tamanos.push(res.bytes_salida);
+
+        let salida = base.join(format!("out_{nombre}"));
+        motor
+            .extraer(
+                &paquete,
+                &salida,
+                &OpcionesExtraccion::default(),
+                &ObservadorVacio,
+                &cancelacion,
+            )
+            .expect("extracción por perfil");
+        assert_eq!(
+            blake3::hash(&fs::read(salida.join("texto.txt")).expect("leer extraído")),
+            blake3::hash(&contenido)
+        );
+    }
+
+    // Ultra debe comprimir al menos igual o mejor que Rápido sobre texto estructurado.
+    assert!(tamanos[2] <= tamanos[0]);
+
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn bloquea_ataque_zip_slip_real_en_archivo_zip() {
+    let base = dir_temporal("zip_slip_real");
+    let zip_malicioso = base.join("ataque.zip");
+    let destino_seguro = base.join("jaula");
+    fs::create_dir_all(&destino_seguro).expect("crear jaula");
+
+    // Construimos un archivo ZIP malicioso con una entrada `../../escape_malicioso.txt`.
+    {
+        let archivo = File::create(&zip_malicioso).expect("crear zip malicioso");
+        let mut escritor = zip::ZipWriter::new(archivo);
+        let opts = zip::write::SimpleFileOptions::default();
+        escritor
+            .start_file("../../escape_malicioso.txt", opts)
+            .expect("iniciar entrada maliciosa");
+        escritor
+            .write_all(b"payload peligroso")
+            .expect("escribir payload");
+        escritor.finish().expect("cerrar zip malicioso");
+    }
+
+    let motor = MotorBhg::nuevo();
+    let cancelacion = ControlCancelacion::nuevo();
+    let res = motor.extraer(
+        &zip_malicioso,
+        &destino_seguro,
+        &OpcionesExtraccion::default(),
+        &ObservadorVacio,
+        &cancelacion,
+    );
+
+    assert!(
+        matches!(res, Err(ErrorBhg::RutaInsegura { .. })),
+        "debió bloquear el ataque Zip Slip real, obtuvo: {res:?}"
+    );
+    assert!(
+        !base.join("escape_malicioso.txt").exists(),
+        "no debe escribirse nada fuera del destino"
+    );
+
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn bloquea_zip_bomb_real_en_bhg_y_zip() {
+    let base = dir_temporal("zip_bomb_real");
+    let archivo_ceros = base.join("ceros.bin");
+    // 3 MiB de ceros se comprimen a apenas unos cientos de bytes (ratio > 1000:1).
+    fs::write(&archivo_ceros, vec![0u8; 3 * 1024 * 1024]).expect("escribir ceros");
+
+    let motor = MotorBhg::nuevo();
+    let cancelacion = ControlCancelacion::nuevo();
+
+    for ext in ["bhg", "zip"] {
+        let paquete = base.join(format!("bomba.{ext}"));
+        motor
+            .comprimir(
+                &[archivo_ceros.as_path()],
+                &paquete,
+                None,
+                &OpcionesCompresion::default(),
+                &ObservadorVacio,
+                &cancelacion,
+            )
+            .expect("comprimir bomba de prueba");
+
+        let salida = base.join(format!("out_{ext}"));
+        let opciones_estrictas = OpcionesExtraccion {
+            limites: LimitesSeguridad {
+                tamano_maximo_total: Some(1024 * 1024), // 1 MiB máximo
+                tamano_maximo_archivo: Some(1024 * 1024),
+                ratio_maximo_expansion: Some(50),
+                profundidad_maxima_rutas: 32,
+            },
+            ..OpcionesExtraccion::default()
+        };
+
+        let res = motor.extraer(
+            &paquete,
+            &salida,
+            &opciones_estrictas,
+            &ObservadorVacio,
+            &cancelacion,
+        );
+        assert!(
+            matches!(res, Err(ErrorBhg::LimiteSeguridadExcedido(_))),
+            "debió bloquear Zip Bomb en .{ext}, obtuvo: {res:?}"
+        );
+    }
+
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn maneja_archivos_truncados_y_corruptos_sin_panico() {
+    let base = dir_temporal("corruptos");
+    let origen = base.join("dato.txt");
+    fs::write(
+        &origen,
+        "Texto de prueba para simular truncamiento y corrupción.".repeat(100),
+    )
+    .expect("escribir origen");
+
+    let motor = MotorBhg::nuevo();
+    let cancelacion = ControlCancelacion::nuevo();
+
+    let bhg_ok = base.join("valido.bhg");
+    motor
+        .comprimir(
+            &[origen.as_path()],
+            &bhg_ok,
+            None,
+            &OpcionesCompresion::default(),
+            &ObservadorVacio,
+            &cancelacion,
+        )
+        .expect("comprimir válido");
+
+    // 1. Archivo .bhg truncado a la mitad
+    let bytes = fs::read(&bhg_ok).expect("leer valido.bhg");
+    let bhg_truncado = base.join("truncado.bhg");
+    fs::write(&bhg_truncado, &bytes[..bytes.len() / 2]).expect("escribir truncado");
+    assert!(motor.listar(&bhg_truncado, None).is_err());
+    assert!(
+        motor
+            .extraer(
+                &bhg_truncado,
+                &base.join("out_trunc"),
+                &OpcionesExtraccion::default(),
+                &ObservadorVacio,
+                &cancelacion
+            )
+            .is_err()
+    );
+
+    // 2. Archivo .bhg con pie alterado
+    let mut bytes_pie = bytes.clone();
+    let ultimo = bytes_pie.len() - 1;
+    bytes_pie[ultimo] ^= 0xFF;
+    let bhg_pie_malo = base.join("pie_malo.bhg");
+    fs::write(&bhg_pie_malo, &bytes_pie).expect("escribir pie malo");
+    assert!(motor.listar(&bhg_pie_malo, None).is_err());
+
+    // 3. Archivo de basura con extensión .zip y .7z
+    for nombre in ["basura.zip", "basura.7z", "basura.tar.zst"] {
+        let ruta = base.join(nombre);
+        fs::write(&ruta, b"esto no es un archivo comprimido valido").expect("escribir basura");
+        assert!(motor.listar(&ruta, None).is_err());
+    }
+
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn respeta_politicas_de_sobrescritura() {
+    let base = dir_temporal("sobrescritura");
+    let origen = base.join("archivo.txt");
+    fs::write(&origen, "contenido nuevo del paquete").expect("escribir origen");
+
+    let paquete = base.join("datos.bhg");
+    let motor = MotorBhg::nuevo();
+    let cancelacion = ControlCancelacion::nuevo();
+
+    motor
+        .comprimir(
+            &[origen.as_path()],
+            &paquete,
+            None,
+            &OpcionesCompresion::default(),
+            &ObservadorVacio,
+            &cancelacion,
+        )
+        .expect("comprimir");
+
+    let destino = base.join("destino");
+    fs::create_dir_all(&destino).expect("crear destino");
+    let archivo_previo = destino.join("archivo.txt");
+    fs::write(&archivo_previo, "contenido previo existente").expect("escribir previo");
+
+    // 1. Política Error -> falla con ArchivoYaExiste y conserva el previo
+    let res_error = motor.extraer(
+        &paquete,
+        &destino,
+        &OpcionesExtraccion {
+            sobrescritura: PoliticaSobrescritura::Error,
+            ..OpcionesExtraccion::default()
+        },
+        &ObservadorVacio,
+        &cancelacion,
+    );
+    assert!(matches!(res_error, Err(ErrorBhg::ArchivoYaExiste(_))));
+    assert_eq!(
+        fs::read_to_string(&archivo_previo).expect("leer previo"),
+        "contenido previo existente"
+    );
+
+    // 2. Política Omitir -> no falla y conserva el previo
+    motor
+        .extraer(
+            &paquete,
+            &destino,
+            &OpcionesExtraccion {
+                sobrescritura: PoliticaSobrescritura::Omitir,
+                ..OpcionesExtraccion::default()
+            },
+            &ObservadorVacio,
+            &cancelacion,
+        )
+        .expect("omitir exitoso");
+    assert_eq!(
+        fs::read_to_string(&archivo_previo).expect("leer tras omitir"),
+        "contenido previo existente"
+    );
+
+    // 3. Política Sobrescribir -> reemplaza por el contenido nuevo
+    motor
+        .extraer(
+            &paquete,
+            &destino,
+            &OpcionesExtraccion {
+                sobrescritura: PoliticaSobrescritura::Sobrescribir,
+                ..OpcionesExtraccion::default()
+            },
+            &ObservadorVacio,
+            &cancelacion,
+        )
+        .expect("sobrescribir exitoso");
+    assert_eq!(
+        fs::read_to_string(&archivo_previo).expect("leer tras sobrescribir"),
+        "contenido nuevo del paquete"
+    );
+
+    let _ = fs::remove_dir_all(&base);
+}

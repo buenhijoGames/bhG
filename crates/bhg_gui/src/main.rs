@@ -1,4 +1,4 @@
-﻿//! Interfaz gráfica de escritorio 100% Rust nativo (**Iced**) para **bhG**.
+//! Interfaz gráfica de escritorio 100% Rust nativo (**Iced**) para **bhG**.
 //!
 //! Desarrollada por **buenhijoGames** bajo licencia dual `MIT OR Apache-2.0`.
 //! Ofrece un diseño oscuro grafito con acentos cian/esmeralda (conmutable a tema claro),
