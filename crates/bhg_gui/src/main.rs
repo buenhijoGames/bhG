@@ -1,17 +1,21 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! Interfaz gráfica de escritorio 100% Rust nativo (**Iced**) para **bhG**.
 //!
-//! Desarrollada por **buenhijoGames** bajo licencia dual `MIT OR Apache-2.0`.
-//! Ofrece un diseño oscuro grafito con acentos cian/esmeralda (conmutable a tema claro),
-//! arrastrar y soltar (*drag & drop*), exploración de archivos con extracción selectiva,
-//! progreso en vivo con cancelación cooperativa y sección de cumplimiento de licencias.
+//! Arquitectura **v0.2 100% asíncrona y sin bloqueos**:
+//! - Diálogos nativos no bloqueantes (`rfd::AsyncFileDialog` + `Task::perform`).
+//! - Apertura/indexación, compresión, verificación y extracción siempre en hilos
+//!   de fondo (el hilo de renderizado de Iced nunca se bloquea).
+//! - Paginación virtualizada con índices filtrados cacheados (60 FPS constantes
+//!   incluso con cientos de miles de archivos).
+//! - Barra de progreso con telemetría en vivo (`MiB/s`, `ETA`, bytes y etapa)
+//!   y cancelación cooperativa instantánea.
 
 mod tema;
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bhg_nucleo::{
     ControlCancelacion, EntradaArchivo, EtapaOperacion, FormatoArchivo, MotorBhg,
@@ -36,6 +40,10 @@ const AVISOS_TERCEROS: &str = include_str!("../../../AVISOS_TERCEROS.md");
 
 /// Icono oficial de **bhG** en formato RGBA crudo (64×64 píxeles) para la ventana.
 const ICONO_RGBA_64: &[u8] = include_bytes!("../../../assets/icono_bhg_64.rgba");
+
+/// Número de filas mostradas por página en la tabla de exploración para mantener
+/// 60 FPS constantes incluso con cientos de miles de archivos.
+const ENTRADAS_POR_PAGINA: usize = 150;
 
 /// Secciones principales de navegación de la ventana.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -63,6 +71,12 @@ enum ResultadoTrabajo {
     CompresionOk {
         destino: PathBuf,
         resumen: ResumenOperacion,
+    },
+    /// Apertura e indexación de un archivo en la vista Explorar.
+    ListadoOk {
+        ruta: PathBuf,
+        formato: FormatoArchivo,
+        entradas: Vec<EntradaArchivo>,
     },
     /// Extracción finalizada con éxito.
     ExtraccionOk {
@@ -100,22 +114,35 @@ enum Mensaje {
 
     // Comprimir
     AnadirArchivos,
+    ArchivosElegidos(Option<Vec<PathBuf>>),
     AnadirCarpeta,
+    CarpetaElegida(Option<PathBuf>),
     QuitarOrigen(usize),
     LimpiarOrigenes,
     SeleccionarFormato(FormatoArchivo),
     SeleccionarPerfil(PerfilCompresion),
     CambiarContrasenaComp(String),
     IniciarCompresion,
+    DestinoCompresionElegido(Option<PathBuf>),
 
     // Explorar y extraer
     AbrirArchivoDialogo,
+    ArchivoExplorarElegido(Option<PathBuf>),
     CambiarContrasenaExp(String),
     RecargarArchivo,
     CambiarFiltro(String),
+    PaginaAnterior,
+    PaginaSiguiente,
     AlternarSeleccionEntrada(String, bool),
     LimpiarSeleccion,
-    IniciarExtraccion { solo_seleccion: bool },
+    SeleccionarSobrescritura(PoliticaSobrescritura),
+    IniciarExtraccion {
+        solo_seleccion: bool,
+    },
+    DestinoExtraccionElegido {
+        solo_seleccion: bool,
+        destino: Option<PathBuf>,
+    },
     IniciarVerificacion,
 
     // Operación en curso y eventos de ventana
@@ -135,16 +162,22 @@ struct AplicacionBhg {
     perfil: PerfilCompresion,
     contrasena_comp: String,
 
-    // Estado de exploración
+    // Estado de exploración (con caché de totales y filtro para 60 FPS)
     archivo_abierto: Option<PathBuf>,
     formato_abierto: Option<FormatoArchivo>,
     contrasena_exp: String,
     entradas: Vec<EntradaArchivo>,
+    total_bytes_abierto: u64,
     filtro_busqueda: String,
+    indices_filtrados: Vec<usize>,
+    pagina_actual: usize,
     seleccionadas: BTreeSet<String>,
+    sobrescritura_exp: PoliticaSobrescritura,
 
     // Estado de trabajo en segundo plano
     en_curso: bool,
+    etiqueta_tarea: String,
+    inicio_operacion: Option<Instant>,
     progreso_actual: Option<ProgresoOperacion>,
     cancelacion: ControlCancelacion,
     trabajo: Arc<EstadoTrabajo>,
@@ -164,9 +197,15 @@ impl Default for AplicacionBhg {
             formato_abierto: None,
             contrasena_exp: String::new(),
             entradas: Vec::new(),
+            total_bytes_abierto: 0,
             filtro_busqueda: String::new(),
+            indices_filtrados: Vec::new(),
+            pagina_actual: 0,
             seleccionadas: BTreeSet::new(),
+            sobrescritura_exp: PoliticaSobrescritura::Sobrescribir,
             en_curso: false,
+            etiqueta_tarea: String::new(),
+            inicio_operacion: None,
             progreso_actual: None,
             cancelacion: ControlCancelacion::nuevo(),
             trabajo: Arc::new(EstadoTrabajo::default()),
@@ -209,7 +248,22 @@ impl AplicacionBhg {
         }
     }
 
-    /// Procesa todos los mensajes de usuario y eventos del sistema.
+    /// Recalcula la lista cacheada de índices filtrados (evita iterar en `vista()`).
+    fn recalcular_filtro(&mut self) {
+        let filtro_lower = self.filtro_busqueda.to_ascii_lowercase();
+        self.indices_filtrados = self
+            .entradas
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, e)| {
+                (filtro_lower.is_empty() || e.ruta.to_ascii_lowercase().contains(&filtro_lower))
+                    .then_some(idx)
+            })
+            .collect();
+        self.pagina_actual = 0;
+    }
+
+    /// Procesa todos los mensajes de usuario y eventos del sistema sin bloquear la UI.
     #[allow(clippy::too_many_lines)]
     fn actualizar(&mut self, mensaje: Mensaje) -> Task<Mensaje> {
         match mensaje {
@@ -219,24 +273,49 @@ impl AplicacionBhg {
             Mensaje::AlternarTema => {
                 self.modo_tema = self.modo_tema.alternar();
             }
+
+            // Diálogos asíncronos no bloqueantes (rfd::AsyncFileDialog)
             Mensaje::AnadirArchivos => {
-                if let Some(archivos) = rfd::FileDialog::new()
-                    .set_title("Seleccionar archivos para comprimir")
-                    .pick_files()
-                {
-                    for ruta in archivos {
-                        if !self.origenes.contains(&ruta) {
-                            self.origenes.push(ruta);
-                        }
+                return Task::perform(
+                    async {
+                        rfd::AsyncFileDialog::new()
+                            .set_title("Seleccionar archivos para comprimir")
+                            .pick_files()
+                            .await
+                            .map(|lista| {
+                                lista.into_iter().map(|h| h.path().to_path_buf()).collect()
+                            })
+                    },
+                    Mensaje::ArchivosElegidos,
+                );
+            }
+            Mensaje::ArchivosElegidos(Some(archivos)) => {
+                for ruta in archivos {
+                    if !self.origenes.contains(&ruta) {
+                        self.origenes.push(ruta);
                     }
                 }
             }
+            Mensaje::ArchivosElegidos(None)
+            | Mensaje::CarpetaElegida(None)
+            | Mensaje::DestinoCompresionElegido(None)
+            | Mensaje::ArchivoExplorarElegido(None)
+            | Mensaje::DestinoExtraccionElegido { destino: None, .. } => {}
+
             Mensaje::AnadirCarpeta => {
-                if let Some(carpeta) = rfd::FileDialog::new()
-                    .set_title("Seleccionar carpeta para comprimir")
-                    .pick_folder()
-                    && !self.origenes.contains(&carpeta)
-                {
+                return Task::perform(
+                    async {
+                        rfd::AsyncFileDialog::new()
+                            .set_title("Seleccionar carpeta para comprimir")
+                            .pick_folder()
+                            .await
+                            .map(|h| h.path().to_path_buf())
+                    },
+                    Mensaje::CarpetaElegida,
+                );
+            }
+            Mensaje::CarpetaElegida(Some(carpeta)) => {
+                if !self.origenes.contains(&carpeta) {
                     self.origenes.push(carpeta);
                 }
             }
@@ -264,19 +343,27 @@ impl AplicacionBhg {
                 if self.en_curso || self.origenes.is_empty() {
                     return Task::none();
                 }
-
                 let ext = self.formato_salida.extension();
                 let nombre_sugerido = format!("paquete.{ext}");
-                let Some(mut destino) = rfd::FileDialog::new()
-                    .set_title("Guardar archivo comprimido")
-                    .set_file_name(&nombre_sugerido)
-                    .add_filter(format!("Archivo .{ext}"), &[ext])
-                    .save_file()
-                else {
+                let etiqueta_filtro = format!("Archivo .{ext}");
+                return Task::perform(
+                    async move {
+                        rfd::AsyncFileDialog::new()
+                            .set_title("Guardar archivo comprimido")
+                            .set_file_name(&nombre_sugerido)
+                            .add_filter(etiqueta_filtro, &[ext])
+                            .save_file()
+                            .await
+                            .map(|h| h.path().to_path_buf())
+                    },
+                    Mensaje::DestinoCompresionElegido,
+                );
+            }
+            Mensaje::DestinoCompresionElegido(Some(mut destino)) => {
+                if self.en_curso || self.origenes.is_empty() {
                     return Task::none();
-                };
-
-                // Si el usuario no escribió extensión, añadir automáticamente la del formato elegido.
+                }
+                let ext = self.formato_salida.extension();
                 let nombre_actual = destino
                     .file_name()
                     .and_then(|n| n.to_str())
@@ -299,45 +386,68 @@ impl AplicacionBhg {
                     preservar_metadatos: true,
                 };
 
-                self.iniciar_tarea_fondo(move |observador, cancelacion| {
-                    let refs: Vec<&std::path::Path> =
-                        origenes.iter().map(PathBuf::as_path).collect();
-                    match MotorBhg::nuevo().comprimir(
-                        &refs,
-                        &destino,
-                        Some(formato),
-                        &opciones,
-                        &observador,
-                        &cancelacion,
-                    ) {
-                        Ok(resumen) => ResultadoTrabajo::CompresionOk { destino, resumen },
-                        Err(e) => ResultadoTrabajo::Error(e.to_string()),
-                    }
-                });
+                self.iniciar_tarea_fondo(
+                    "Preparando compresión...",
+                    move |observador, cancelacion| {
+                        let refs: Vec<&std::path::Path> =
+                            origenes.iter().map(PathBuf::as_path).collect();
+                        match MotorBhg::nuevo().comprimir(
+                            &refs,
+                            &destino,
+                            Some(formato),
+                            &opciones,
+                            &observador,
+                            &cancelacion,
+                        ) {
+                            Ok(resumen) => ResultadoTrabajo::CompresionOk { destino, resumen },
+                            Err(e) => ResultadoTrabajo::Error(e.to_string()),
+                        }
+                    },
+                );
             }
 
             Mensaje::AbrirArchivoDialogo => {
-                if let Some(ruta) = rfd::FileDialog::new()
-                    .set_title("Abrir archivo comprimido")
-                    .add_filter(
-                        "Archivos soportados por bhG",
-                        &["bhg", "zip", "7z", "gz", "zst", "xz", "tgz", "tzst", "txz"],
-                    )
-                    .pick_file()
-                {
-                    self.cargar_archivo_explorar(ruta);
+                if self.en_curso {
+                    return Task::none();
                 }
+                return Task::perform(
+                    async {
+                        rfd::AsyncFileDialog::new()
+                            .set_title("Abrir archivo comprimido")
+                            .add_filter(
+                                "Archivos soportados por bhG",
+                                &["bhg", "zip", "7z", "gz", "zst", "xz", "tgz", "tzst", "txz"],
+                            )
+                            .pick_file()
+                            .await
+                            .map(|h| h.path().to_path_buf())
+                    },
+                    Mensaje::ArchivoExplorarElegido,
+                );
+            }
+            Mensaje::ArchivoExplorarElegido(Some(ruta)) => {
+                self.cargar_archivo_explorar_asincrono(ruta);
             }
             Mensaje::CambiarContrasenaExp(texto) => {
                 self.contrasena_exp = texto;
             }
             Mensaje::RecargarArchivo => {
                 if let Some(ruta) = self.archivo_abierto.clone() {
-                    self.cargar_archivo_explorar(ruta);
+                    self.cargar_archivo_explorar_asincrono(ruta);
                 }
             }
             Mensaje::CambiarFiltro(texto) => {
                 self.filtro_busqueda = texto;
+                self.recalcular_filtro();
+            }
+            Mensaje::PaginaAnterior => {
+                self.pagina_actual = self.pagina_actual.saturating_sub(1);
+            }
+            Mensaje::PaginaSiguiente => {
+                let total_paginas = self.indices_filtrados.len().div_ceil(ENTRADAS_POR_PAGINA);
+                if self.pagina_actual + 1 < total_paginas {
+                    self.pagina_actual += 1;
+                }
             }
             Mensaje::AlternarSeleccionEntrada(ruta, marcado) => {
                 if marcado {
@@ -349,17 +459,36 @@ impl AplicacionBhg {
             Mensaje::LimpiarSeleccion => {
                 self.seleccionadas.clear();
             }
+            Mensaje::SeleccionarSobrescritura(politica) => {
+                self.sobrescritura_exp = politica;
+            }
             Mensaje::IniciarExtraccion { solo_seleccion } => {
+                if self.en_curso || self.archivo_abierto.is_none() {
+                    return Task::none();
+                }
+                return Task::perform(
+                    async move {
+                        let destino = rfd::AsyncFileDialog::new()
+                            .set_title("Seleccionar carpeta de destino")
+                            .pick_folder()
+                            .await
+                            .map(|h| h.path().to_path_buf());
+                        (solo_seleccion, destino)
+                    },
+                    |(solo_seleccion, destino)| Mensaje::DestinoExtraccionElegido {
+                        solo_seleccion,
+                        destino,
+                    },
+                );
+            }
+            Mensaje::DestinoExtraccionElegido {
+                solo_seleccion,
+                destino: Some(destino),
+            } => {
                 if self.en_curso {
                     return Task::none();
                 }
                 let Some(origen) = self.archivo_abierto.clone() else {
-                    return Task::none();
-                };
-                let Some(destino) = rfd::FileDialog::new()
-                    .set_title("Seleccionar carpeta de destino")
-                    .pick_folder()
-                else {
                     return Task::none();
                 };
 
@@ -370,15 +499,16 @@ impl AplicacionBhg {
                 };
 
                 let opciones = OpcionesExtraccion {
-                    sobrescritura: PoliticaSobrescritura::Sobrescribir,
+                    sobrescritura: self.sobrescritura_exp,
                     contrasena: (!self.contrasena_exp.is_empty())
                         .then(|| self.contrasena_exp.clone()),
                     filtro_entradas,
                     ..OpcionesExtraccion::default()
                 };
 
-                self.iniciar_tarea_fondo(move |observador, cancelacion| {
-                    match MotorBhg::nuevo().extraer(
+                self.iniciar_tarea_fondo(
+                    "Preparando extracción...",
+                    move |observador, cancelacion| match MotorBhg::nuevo().extraer(
                         &origen,
                         &destino,
                         &opciones,
@@ -391,8 +521,8 @@ impl AplicacionBhg {
                             resumen,
                         },
                         Err(e) => ResultadoTrabajo::Error(e.to_string()),
-                    }
-                });
+                    },
+                );
             }
             Mensaje::IniciarVerificacion => {
                 if self.en_curso {
@@ -404,8 +534,9 @@ impl AplicacionBhg {
                 let contrasena =
                     (!self.contrasena_exp.is_empty()).then(|| self.contrasena_exp.clone());
 
-                self.iniciar_tarea_fondo(move |observador, cancelacion| {
-                    match MotorBhg::nuevo().verificar(
+                self.iniciar_tarea_fondo(
+                    "Verificando integridad...",
+                    move |observador, cancelacion| match MotorBhg::nuevo().verificar(
                         &origen,
                         contrasena.as_deref(),
                         &observador,
@@ -415,8 +546,8 @@ impl AplicacionBhg {
                             ResultadoTrabajo::VerificacionOk { formato, resumen }
                         }
                         Err(e) => ResultadoTrabajo::Error(e.to_string()),
-                    }
-                });
+                    },
+                );
             }
 
             Mensaje::TickProgreso => {
@@ -432,6 +563,7 @@ impl AplicacionBhg {
 
                 if let Some(resultado) = resultado_listo {
                     self.en_curso = false;
+                    self.inicio_operacion = None;
                     self.progreso_actual = None;
                     self.procesar_resultado(resultado);
                 }
@@ -439,8 +571,7 @@ impl AplicacionBhg {
             Mensaje::CancelarOperacion => {
                 if self.en_curso {
                     self.cancelacion.cancelar();
-                    self.mensaje_estado =
-                        Some(("Cancelando operación de forma segura...".to_owned(), false));
+                    "Cancelando operación de forma segura...".clone_into(&mut self.etiqueta_tarea);
                 }
             }
             Mensaje::ArchivoArrastrado(ruta) => match self.seccion {
@@ -451,7 +582,9 @@ impl AplicacionBhg {
                 }
                 Seccion::Explorar | Seccion::AcercaDe => {
                     self.seccion = Seccion::Explorar;
-                    self.cargar_archivo_explorar(ruta);
+                    if !self.en_curso {
+                        self.cargar_archivo_explorar_asincrono(ruta);
+                    }
                 }
             },
         }
@@ -460,11 +593,13 @@ impl AplicacionBhg {
     }
 
     /// Lanza una operación pesada en un hilo independiente del SO sin congelar la GUI.
-    fn iniciar_tarea_fondo<F>(&mut self, tarea: F)
+    fn iniciar_tarea_fondo<F>(&mut self, etiqueta: &str, tarea: F)
     where
         F: FnOnce(ObservadorGui, ControlCancelacion) -> ResultadoTrabajo + Send + 'static,
     {
         self.en_curso = true;
+        etiqueta.clone_into(&mut self.etiqueta_tarea);
+        self.inicio_operacion = Some(Instant::now());
         self.progreso_actual = None;
         self.mensaje_estado = None;
         self.cancelacion = ControlCancelacion::nuevo();
@@ -484,12 +619,34 @@ impl AplicacionBhg {
         });
     }
 
+    /// Abre e indexa un archivo en segundo plano sin congelar nunca la ventana.
+    fn cargar_archivo_explorar_asincrono(&mut self, ruta: PathBuf) {
+        if self.en_curso {
+            return;
+        }
+        self.seleccionadas.clear();
+        self.archivo_abierto = Some(ruta.clone());
+        let clave = (!self.contrasena_exp.is_empty()).then(|| self.contrasena_exp.clone());
+
+        self.iniciar_tarea_fondo("Abriendo e indexando archivo...", move |_obs, _canc| {
+            match MotorBhg::nuevo().listar(&ruta, clave.as_deref()) {
+                Ok((formato, entradas)) => ResultadoTrabajo::ListadoOk {
+                    ruta,
+                    formato,
+                    entradas,
+                },
+                Err(e) => ResultadoTrabajo::Error(e.to_string()),
+            }
+        });
+    }
+
     /// Procesa el resultado de una tarea finalizada y actualiza el banner de estado.
     fn procesar_resultado(&mut self, resultado: ResultadoTrabajo) {
         match resultado {
             ResultadoTrabajo::CompresionOk { destino, resumen } => {
+                let vel = formatear_velocidad(resumen.bytes_entrada, resumen.duracion);
                 let msg = format!(
-                    "Comprimido en {} — {} → {} (ahorro {:.1}%) en {:.2} s",
+                    "Comprimido en {} — {} → {} (ahorro {:.1}%) en {:.2} s ({vel})",
                     destino.display(),
                     formatear_bytes(resumen.bytes_entrada),
                     formatear_bytes(resumen.bytes_salida),
@@ -498,13 +655,34 @@ impl AplicacionBhg {
                 );
                 self.mensaje_estado = Some((msg, false));
             }
+            ResultadoTrabajo::ListadoOk {
+                ruta,
+                formato,
+                entradas,
+            } => {
+                self.archivo_abierto = Some(ruta);
+                self.formato_abierto = Some(formato);
+                self.total_bytes_abierto = entradas.iter().map(|e| e.tamano_original).sum();
+                let cantidad = entradas.len();
+                self.entradas = entradas;
+                self.recalcular_filtro();
+                self.mensaje_estado = Some((
+                    format!(
+                        "Archivo cargado (.{}): {cantidad} entradas ({})",
+                        formato.extension(),
+                        formatear_bytes(self.total_bytes_abierto)
+                    ),
+                    false,
+                ));
+            }
             ResultadoTrabajo::ExtraccionOk {
                 destino,
                 formato,
                 resumen,
             } => {
+                let vel = formatear_velocidad(resumen.bytes_salida, resumen.duracion);
                 let msg = format!(
-                    "Extraído (.{}) en {} — {} entradas ({}) en {:.2} s",
+                    "Extraído (.{}) en {} — {} entradas ({}) en {:.2} s ({vel})",
                     formato.extension(),
                     destino.display(),
                     resumen.entradas_procesadas,
@@ -514,8 +692,9 @@ impl AplicacionBhg {
                 self.mensaje_estado = Some((msg, false));
             }
             ResultadoTrabajo::VerificacionOk { formato, resumen } => {
+                let vel = formatear_velocidad(resumen.bytes_salida, resumen.duracion);
                 let msg = format!(
-                    "Integridad verificada sin errores (.{}) — {} entradas ({}) en {:.2} s",
+                    "Integridad verificada sin errores (.{}) — {} entradas ({}) en {:.2} s ({vel})",
                     formato.extension(),
                     resumen.entradas_procesadas,
                     formatear_bytes(resumen.bytes_salida),
@@ -525,34 +704,6 @@ impl AplicacionBhg {
             }
             ResultadoTrabajo::Error(err) => {
                 self.mensaje_estado = Some((err, true));
-            }
-        }
-    }
-
-    /// Abre e inspecciona un archivo comprimido para la vista de exploración.
-    fn cargar_archivo_explorar(&mut self, ruta: PathBuf) {
-        self.seleccionadas.clear();
-        let clave = (!self.contrasena_exp.is_empty()).then_some(self.contrasena_exp.as_str());
-        let resultado = MotorBhg::nuevo().listar(&ruta, clave);
-        self.archivo_abierto = Some(ruta);
-
-        match resultado {
-            Ok((formato, entradas)) => {
-                self.formato_abierto = Some(formato);
-                self.entradas = entradas;
-                self.mensaje_estado = Some((
-                    format!(
-                        "Archivo cargado (.{}): {} entradas",
-                        formato.extension(),
-                        self.entradas.len()
-                    ),
-                    false,
-                ));
-            }
-            Err(err) => {
-                self.formato_abierto = None;
-                self.entradas.clear();
-                self.mensaje_estado = Some((err.to_string(), true));
             }
         }
     }
@@ -815,24 +966,35 @@ impl AplicacionBhg {
         .into()
     }
 
-    /// Renderiza la pantalla de exploración, verificación y extracción selectiva.
+    /// Renderiza la pantalla de exploración, verificación y extracción selectiva paginada.
     #[allow(clippy::too_many_lines)]
     fn vista_explorar(&self) -> Element<'_, Mensaje> {
         let p = self.modo_tema.paleta();
 
         let titulo = column![
             text("Explorar y extraer").size(24).color(p.texto),
-            text("Abre cualquier .bhg, .zip, .tar.* o .7z para inspeccionarlo, verificarlo o extraer archivos concretos.")
+            text("Abre cualquier .bhg, .zip, .tar.* o .7z para inspeccionarlo, verificarlo o extraer archivos o carpetas concretas.")
                 .size(13)
                 .color(p.texto_suave),
         ]
         .spacing(4);
 
+        let mut btn_abrir = button(text("Abrir archivo...").size(14))
+            .padding([10, 16])
+            .style(estilo_boton_primario(self.modo_tema));
+        if !self.en_curso {
+            btn_abrir = btn_abrir.on_press(Mensaje::AbrirArchivoDialogo);
+        }
+
+        let mut btn_recargar = button(text("Recargar").size(14))
+            .padding([10, 14])
+            .style(estilo_boton_secundario(self.modo_tema));
+        if !self.en_curso && self.archivo_abierto.is_some() {
+            btn_recargar = btn_recargar.on_press(Mensaje::RecargarArchivo);
+        }
+
         let barra_superior = row![
-            button(text("Abrir archivo...").size(14))
-                .padding([10, 16])
-                .style(estilo_boton_primario(self.modo_tema))
-                .on_press(Mensaje::AbrirArchivoDialogo),
+            btn_abrir,
             text_input(
                 "Contraseña (si el archivo está cifrado)...",
                 &self.contrasena_exp
@@ -842,10 +1004,7 @@ impl AplicacionBhg {
             .width(Length::Fill)
             .style(estilo_entrada_texto(self.modo_tema))
             .on_input(Mensaje::CambiarContrasenaExp),
-            button(text("Recargar").size(14))
-                .padding([10, 14])
-                .style(estilo_boton_secundario(self.modo_tema))
-                .on_press(Mensaje::RecargarArchivo),
+            btn_recargar,
         ]
         .spacing(10)
         .align_y(Alignment::Center);
@@ -853,13 +1012,12 @@ impl AplicacionBhg {
         let info_archivo = if let Some(ref ruta) = self.archivo_abierto {
             let fmt_str = self
                 .formato_abierto
-                .map_or("desconocido", FormatoArchivo::extension);
-            let total_bytes: u64 = self.entradas.iter().map(|e| e.tamano_original).sum();
+                .map_or("abriendo...", FormatoArchivo::extension);
             text(format!(
                 "{}  ·  Formato: .{fmt_str}  ·  {} entradas  ·  {}",
                 ruta.display(),
                 self.entradas.len(),
-                formatear_bytes(total_bytes)
+                formatear_bytes(self.total_bytes_abierto)
             ))
             .size(13)
             .color(p.acento)
@@ -868,15 +1026,6 @@ impl AplicacionBhg {
                 .size(13)
                 .color(p.texto_suave)
         };
-
-        let filtro_lower = self.filtro_busqueda.to_ascii_lowercase();
-        let entradas_filtradas: Vec<&EntradaArchivo> = self
-            .entradas
-            .iter()
-            .filter(|e| {
-                filtro_lower.is_empty() || e.ruta.to_ascii_lowercase().contains(&filtro_lower)
-            })
-            .collect();
 
         let barra_filtro = row![
             text_input("Buscar dentro del archivo...", &self.filtro_busqueda)
@@ -892,8 +1041,15 @@ impl AplicacionBhg {
         .spacing(10)
         .align_y(Alignment::Center);
 
+        // Paginación O(1) sobre `indices_filtrados`
+        let total_filtradas = self.indices_filtrados.len();
+        let total_paginas = total_filtradas.div_ceil(ENTRADAS_POR_PAGINA).max(1);
+        let inicio_pag = self.pagina_actual * ENTRADAS_POR_PAGINA;
+        let fin_pag = (inicio_pag + ENTRADAS_POR_PAGINA).min(total_filtradas);
+
         let mut col_entradas = Column::new().spacing(4);
-        for entrada in entradas_filtradas.iter().take(300) {
+        for &idx in &self.indices_filtrados[inicio_pag..fin_pag] {
+            let entrada = &self.entradas[idx];
             let tipo = match entrada.tipo {
                 TipoEntrada::Archivo => "ARCH",
                 TipoEntrada::Directorio => "DIR ",
@@ -924,7 +1080,7 @@ impl AplicacionBhg {
             col_entradas = col_entradas.push(fila);
         }
 
-        let area_tabla: Element<'_, Mensaje> = if self.entradas.is_empty() {
+        let area_tabla: Element<'_, Mensaje> = if total_filtradas == 0 {
             container(text("Sin entradas visibles.").size(13).color(p.texto_suave))
                 .width(Length::Fill)
                 .height(Length::Fill)
@@ -938,6 +1094,59 @@ impl AplicacionBhg {
                 .height(Length::Fill)
                 .into()
         };
+
+        // Barra de paginación + selector de política de sobrescritura
+        let mut btn_ant = button(text("← Anterior").size(12))
+            .padding([5, 10])
+            .style(estilo_boton_secundario(self.modo_tema));
+        if self.pagina_actual > 0 {
+            btn_ant = btn_ant.on_press(Mensaje::PaginaAnterior);
+        }
+        let mut btn_sig = button(text("Siguiente →").size(12))
+            .padding([5, 10])
+            .style(estilo_boton_secundario(self.modo_tema));
+        if self.pagina_actual + 1 < total_paginas {
+            btn_sig = btn_sig.on_press(Mensaje::PaginaSiguiente);
+        }
+
+        let texto_pag = if total_filtradas == 0 {
+            "0 elementos".to_owned()
+        } else {
+            format!(
+                "Mostrando {}–{} de {} (pág. {}/{total_paginas})",
+                inicio_pag + 1,
+                fin_pag,
+                total_filtradas,
+                self.pagina_actual + 1
+            )
+        };
+
+        let mut fila_sobrescritura = Row::new().spacing(6).align_y(Alignment::Center);
+        fila_sobrescritura =
+            fila_sobrescritura.push(text("Si existe:").size(12).color(p.texto_suave));
+        for (etiqueta, pol) in [
+            ("Sobrescribir", PoliticaSobrescritura::Sobrescribir),
+            ("Omitir", PoliticaSobrescritura::Omitir),
+            ("Error", PoliticaSobrescritura::Error),
+        ] {
+            let activo = self.sobrescritura_exp == pol;
+            fila_sobrescritura = fila_sobrescritura.push(
+                button(text(etiqueta).size(12))
+                    .padding([5, 9])
+                    .style(estilo_boton_nav(self.modo_tema, activo))
+                    .on_press(Mensaje::SeleccionarSobrescritura(pol)),
+            );
+        }
+
+        let barra_paginacion = row![
+            btn_ant,
+            text(texto_pag).size(12).color(p.texto_suave),
+            btn_sig,
+            Space::new().width(Length::Fill),
+            fila_sobrescritura,
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center);
 
         let hay_archivo = self.archivo_abierto.is_some() && !self.en_curso;
         let mut btn_verificar = button(text("Verificar integridad").size(14))
@@ -976,18 +1185,19 @@ impl AplicacionBhg {
                 info_archivo,
                 barra_filtro,
                 area_tabla,
+                barra_paginacion,
                 barra_acciones,
             ]
-            .spacing(12)
+            .spacing(10)
             .height(Length::Fill),
         )
         .width(Length::Fill)
         .height(Length::Fill)
-        .padding(18)
+        .padding(16)
         .style(estilo_tarjeta(self.modo_tema));
 
         column![titulo, tarjeta]
-            .spacing(16)
+            .spacing(14)
             .height(Length::Fill)
             .into()
     }
@@ -1005,7 +1215,7 @@ impl AplicacionBhg {
                 text("Desarrollado por buenhijoGames · Licencia dual MIT OR Apache-2.0")
                     .size(14)
                     .color(p.texto),
-                text("Compresor y descompresor multiplataforma 100% Rust nativo con aceleración GPU (Iced), Zstandard paralelo, BLAKE3 y cifrado Argon2id + XChaCha20-Poly1305.")
+                text("Compresor y descompresor multiplataforma 100% Rust nativo con aceleración GPU (Iced), Zstandard paralelo en streaming O(1) RAM, BLAKE3 y cifrado Argon2id + XChaCha20-Poly1305.")
                     .size(13)
                     .color(p.texto_suave),
             ]
@@ -1042,7 +1252,7 @@ impl AplicacionBhg {
             .into()
     }
 
-    /// Renderiza la barra inferior de progreso en vivo o resultado de la última operación.
+    /// Renderiza la barra inferior con telemetría en vivo (`MiB/s`, `ETA`, progreso).
     fn vista_pie_estado(&self) -> Element<'_, Mensaje> {
         let p = self.modo_tema.paleta();
 
@@ -1054,8 +1264,12 @@ impl AplicacionBhg {
                 .and_then(ProgresoOperacion::porcentaje)
                 .unwrap_or(0.0) as f32;
 
+            let transcurrido = self
+                .inicio_operacion
+                .map_or(Duration::ZERO, |t| t.elapsed());
+
             let detalle = self.progreso_actual.as_ref().map_or_else(
-                || "Preparando operación...".to_owned(),
+                || self.etiqueta_tarea.clone(),
                 |prog| {
                     let etapa = match prog.etapa {
                         EtapaOperacion::Escaneando => "Escaneando",
@@ -1064,11 +1278,22 @@ impl AplicacionBhg {
                         EtapaOperacion::Verificando => "Verificando",
                         EtapaOperacion::Finalizando => "Finalizando",
                     };
+                    let vel = formatear_velocidad(prog.bytes_procesados, transcurrido);
+                    let bytes_str = prog.bytes_totales.map_or_else(
+                        || formatear_bytes(prog.bytes_procesados),
+                        |tot| {
+                            format!(
+                                "{} / {}",
+                                formatear_bytes(prog.bytes_procesados),
+                                formatear_bytes(tot)
+                            )
+                        },
+                    );
+                    let eta_str =
+                        calcular_eta(prog.bytes_procesados, prog.bytes_totales, transcurrido)
+                            .map_or_else(String::new, |eta| format!(" · ETA {eta}"));
                     let archivo = prog.archivo_actual.as_deref().unwrap_or("");
-                    format!(
-                        "{etapa} ({porcentaje:.0}%) — {} {archivo}",
-                        formatear_bytes(prog.bytes_procesados)
-                    )
+                    format!("{etapa} ({porcentaje:.0}%) — {bytes_str} ({vel}{eta_str})  {archivo}")
                 },
             );
 
@@ -1107,7 +1332,7 @@ impl AplicacionBhg {
     }
 }
 
-/// Formatea un tamaño en bytes a una cadena legible (B, KiB, MiB, GiB).
+/// Formatea un tamaño en bytes a una cadena legible (B, KiB, MiB, GiB, TiB).
 #[allow(clippy::cast_precision_loss)]
 fn formatear_bytes(bytes: u64) -> String {
     const UNIDADES: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
@@ -1123,6 +1348,48 @@ fn formatear_bytes(bytes: u64) -> String {
         format!("{bytes} B")
     } else {
         format!("{valor:.2} {}", UNIDADES[idx])
+    }
+}
+
+/// Formatea la velocidad media en MiB/s.
+#[allow(clippy::cast_precision_loss)]
+fn formatear_velocidad(bytes: u64, duracion: Duration) -> String {
+    let segs = duracion.as_secs_f64();
+    if segs < 0.05 || bytes == 0 {
+        return "-- MiB/s".to_owned();
+    }
+    let mib_s = (bytes as f64) / (1024.0 * 1024.0) / segs;
+    format!("{mib_s:.1} MiB/s")
+}
+
+/// Calcula el tiempo restante estimado (ETA) formateado de forma legible.
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
+fn calcular_eta(procesados: u64, totales: Option<u64>, transcurrido: Duration) -> Option<String> {
+    let total = totales?;
+    let segs = transcurrido.as_secs_f64();
+    if procesados == 0 || total <= procesados || segs < 0.2 {
+        return None;
+    }
+    let tasa = (procesados as f64) / segs;
+    let restantes_segs = ((total - procesados) as f64 / tasa).ceil() as u64;
+    if restantes_segs < 60 {
+        Some(format!("{restantes_segs}s"))
+    } else if restantes_segs < 3600 {
+        Some(format!(
+            "{}m {:02}s",
+            restantes_segs / 60,
+            restantes_segs % 60
+        ))
+    } else {
+        Some(format!(
+            "{}h {:02}m",
+            restantes_segs / 3600,
+            (restantes_segs % 3600) / 60
+        ))
     }
 }
 
