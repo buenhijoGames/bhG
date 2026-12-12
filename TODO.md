@@ -1,0 +1,117 @@
+# TODO — Hoja de ruta de **bhG**
+
+> **Autor:** buenhijoGames  
+> **Lenguaje:** 100% Rust (código, documentación, comentarios y mensajes en español)  
+> **Objetivo:** Compresor/descompresor multiplataforma de gran belleza, extremadamente rápido, robusto y seguro, con soporte para formatos estándar y un formato propio de alto rendimiento (`.bhg`).
+
+---
+
+## Convenciones del proyecto
+
+- [x] **Nombre verificado:** `bhG` (libre en `crates.io` y sin colisiones en software de compresión).
+- [x] **Control de versiones:** Repositorio Git inicializado en `main`. Cada funcionalidad o fase se desarrolla en su propia rama (`docs/*`, `feat/*`, `fix/*`, `perf/*`, `test/*`).
+- [ ] **Código 100% en español:** Identificadores, módulos, tipos, errores, comentarios, documentación `///` y mensajes de interfaz.
+- [ ] **Calidad y robustez:** `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, tests unitarios y de integración en cada rama.
+
+---
+
+## Fase 0 — Base y arquitectura del proyecto
+
+- [x] `main`: Inicializar repositorio Git y `.gitignore`.
+- [x] `docs/plan-inicial`: Crear `TODO.md` y `README.md`.
+- [ ] `feat/estructura-workspace`: Crear Cargo Workspace modular:
+  - [ ] `crates/bhg_nucleo` — Motor de compresión, descompresión, cifrado, validación de seguridad e informes de progreso.
+  - [ ] `crates/bhg_cli` — Interfaz de línea de comandos (`bhg`) rápida y elegante.
+  - [ ] `crates/bhg_gui` — Interfaz gráfica 100% Rust nativo (Iced o Slint, a decidir).
+- [ ] `docs/especificacion-formato-bhg`: Documentar el diseño binario exacto del formato `.bhg` v1 (cabecera mágica, bloques, índice final, cifrado, BLAKE3).
+
+---
+
+## Fase 1 — Núcleo (`bhg_nucleo`) y seguridad
+
+- [ ] `feat/nucleo-tipos-y-errores`:
+  - [ ] Definir `ErrorBhg` (errores tipados y claros en español con `thiserror`).
+  - [ ] Definir `PerfilCompresion` (`Rapido`, `Equilibrado`, `Ultra`).
+  - [ ] Definir sistema de eventos y callbacks de progreso (`ProgresoOperacion`, cancelación segura vía `AtomicBool`).
+  - [ ] Definir rasgos (*traits*) comunes: `Archivador`, `Extractor`, `Inspector`.
+- [ ] `feat/nucleo-seguridad`:
+  - [ ] Protección anti **Zip Slip** (normalización y validación estricta de rutas relativas, bloqueo de `..` y rutas absolutas).
+  - [ ] Protección anti **Zip Bomb** (límite configurable de tamaño máximo y ratio de expansión).
+  - [ ] Manejo seguro de enlaces simbólicos (opción para ignorar o validar que no apunten fuera del destino).
+  - [ ] Compatibilidad multiplataforma de rutas (rutas largas en Windows `\\?\`, permisos POSIX en Linux/macOS).
+
+---
+
+## Fase 2 — Formato propio de alto rendimiento (`.bhg`)
+
+- [ ] `feat/formato-bhg-base`:
+  - [ ] Cabecera binaria con firma mágica (`BHG\0`), versión de formato y banderas (*flags*).
+  - [ ] División en bloques independientes con compresión **Zstandard (`zstd`)** paralela mediante `rayon`.
+  - [ ] Perfiles configurables:
+    - [ ] **Rápido:** prioridad absoluta a velocidad (niveles bajos Zstd, bloques grandes).
+    - [ ] **Equilibrado:** mejor relación velocidad/tamaño por defecto.
+    - [ ] **Ultra:** máxima compresión (niveles altos Zstd, ventana amplia).
+  - [ ] Verificación de integridad ultrarrápida con **BLAKE3** por bloque y global.
+  - [ ] Índice central al final del archivo para **acceso aleatorio** (listar contenido y extraer archivos individuales sin descomprimir todo el archivo).
+- [ ] `feat/formato-bhg-cifrado`:
+  - [ ] Derivación de claves resistente a fuerza bruta con **Argon2id** + sal aleatoria.
+  - [ ] Cifrado autenticado **XChaCha20-Poly1305** por bloque e índice cifrado (oculta nombres y estructura de archivos).
+  - [ ] Borrado seguro de claves en memoria (`zeroize`).
+
+---
+
+## Fase 3 — Formatos estándar (v1.0)
+
+- [ ] `feat/formato-zip`:
+  - [ ] Compresión y descompresión `.zip` (Deflate, Zstd cuando aplique, soporte ZIP64 para archivos >4 GB).
+  - [ ] Detección correcta de nombres UTF-8 y compatibilidad con archivos legacy.
+- [ ] `feat/formato-tar`:
+  - [ ] Soporte completo para `.tar`, `.tar.gz`, `.tar.zst` y `.tar.xz`.
+  - [ ] Preservación de metadatos y permisos multiplataforma.
+- [ ] `feat/formato-7z`:
+  - [ ] Compresión y descompresión `.7z` con `sevenz-rust2`.
+- [ ] `feat/deteccion-automatica`:
+  - [ ] Detección inteligente de formato por **números mágicos** (firma binaria) con respaldo por extensión.
+
+---
+
+## Fase 4 — Interfaz CLI (`bhg_cli`)
+
+- [ ] `feat/cli-comandos`:
+  - [ ] Subcomandos intuitivos en español: `comprimir`, `extraer`, `listar`, `probar` (integridad), `info`.
+  - [ ] Barras de progreso modernas, velocidad en tiempo real (MB/s), ratio de compresión y ETA (`indicatif`).
+  - [ ] Salida limpia y estética en terminal con colores semánticos.
+  - [ ] Autocompletado para PowerShell, Bash, Zsh y Fish.
+
+---
+
+## Fase 5 — Interfaz gráfica de gran belleza (`bhg_gui`)
+
+- [ ] **Decisión pendiente:** Elegir framework 100% Rust nativo (**Iced** vs **Slint**).
+- [ ] `feat/gui-sistema-diseno`:
+  - [ ] Paleta de colores cuidada (tema oscuro elegante + tema claro), tipografía limpia, iconografía vectorial e identidad visual de **bhG**.
+  - [ ] Diseño adaptable y fluido con animaciones sutiles.
+- [ ] `feat/gui-explorador-archivos`:
+  - [ ] Arrastrar y soltar (*drag & drop*) para comprimir o abrir archivos.
+  - [ ] Navegación en árbol/tabla del contenido de un archivo comprimido sin extraerlo.
+  - [ ] Extracción selectiva de archivos individuales.
+  - [ ] Vista de progreso con gráficas/indicadores de velocidad, ratio y tiempo restante, más botón de pausa/cancelación.
+  - [ ] Diálogos modernos para elegir formato, perfil (`Rápido`/`Equilibrado`/`Ultra`) y contraseña.
+
+---
+
+## Fase 6 — Rendimiento, pruebas y distribución
+
+- [ ] `test/pruebas-robustez`:
+  - [ ] Tests de *round-trip* (comprimir → verificar → extraer → comparar hash BLAKE3) para todos los formatos.
+  - [ ] Tests de seguridad con archivos maliciosos simulados (Zip Slip, archivos corruptos, truncados, contraseñas erróneas).
+- [ ] `perf/benchmarks`:
+  - [ ] Suite de benchmarks con `criterion` comparando perfiles de `.bhg` frente a `.zip`, `.tar.zst` y `.7z`.
+  - [ ] Perfilado de memoria y reducción de asignaciones innecesarias (*zero-copy* donde sea posible).
+- [ ] `feat/empaquetado-multiplataforma`:
+  - [ ] Integración opcional con el menú contextual del sistema operativo (Windows, Linux, macOS).
+  - [ ] Instaladores y binarios listos para distribución (Windows `.msi`/`.exe`, Linux `.deb`/AppImage, macOS `.dmg`).
+- [ ] **Futuro (v2.0):**
+  - [ ] Formatos adicionales (`.bz2`, `.lz4`, `.brotli`, lectura de `.rar`).
+  - [ ] Deduplicación por bloques (FastCDC) en formato `.bhg` v2.
+  - [ ] División en volúmenes (*split archives*).
