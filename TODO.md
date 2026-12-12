@@ -70,8 +70,8 @@
 - [x] `feat/formato-tar`:
   - [x] Soporte completo para `.tar.gz`, `.tar.zst` y `.tar.xz`.
   - [x] Preservación de metadatos y protección anti Zip Slip / Zip Bomb.
-- [ ] `feat/formato-7z`:
-  - [ ] Compresión y descompresión `.7z` con `sevenz-rust2`.
+- [x] `feat/formato-7z`:
+  - [x] Compresión y descompresión `.7z` con `sevenz-rust2` y protección anti Zip Slip / Zip Bomb.
 - [ ] `feat/deteccion-automatica`:
   - [ ] Detección inteligente de formato por **números mágicos** (firma binaria) con respaldo por extensión.
 
