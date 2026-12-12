@@ -625,6 +625,10 @@ impl AplicacionBhg {
             return;
         }
         self.seleccionadas.clear();
+        self.formato_abierto = None;
+        self.entradas.clear();
+        self.indices_filtrados.clear();
+        self.total_bytes_abierto = 0;
         self.archivo_abierto = Some(ruta.clone());
         let clave = (!self.contrasena_exp.is_empty()).then(|| self.contrasena_exp.clone());
 
@@ -996,31 +1000,43 @@ impl AplicacionBhg {
         let barra_superior = row![
             btn_abrir,
             text_input(
-                "Contraseña (si el archivo está cifrado)...",
+                "Contraseña (si el archivo está cifrado — pulsa Enter para desbloquear)...",
                 &self.contrasena_exp
             )
             .secure(true)
             .padding(10)
             .width(Length::Fill)
             .style(estilo_entrada_texto(self.modo_tema))
-            .on_input(Mensaje::CambiarContrasenaExp),
+            .on_input(Mensaje::CambiarContrasenaExp)
+            .on_submit(Mensaje::RecargarArchivo),
             btn_recargar,
         ]
         .spacing(10)
         .align_y(Alignment::Center);
 
         let info_archivo = if let Some(ref ruta) = self.archivo_abierto {
-            let fmt_str = self
-                .formato_abierto
-                .map_or("abriendo...", FormatoArchivo::extension);
-            text(format!(
-                "{}  ·  Formato: .{fmt_str}  ·  {} entradas  ·  {}",
-                ruta.display(),
-                self.entradas.len(),
-                formatear_bytes(self.total_bytes_abierto)
-            ))
-            .size(13)
-            .color(p.acento)
+            if let Some(fmt) = self.formato_abierto {
+                text(format!(
+                    "{}  ·  Formato: .{}  ·  {} entradas  ·  {}",
+                    ruta.display(),
+                    fmt.extension(),
+                    self.entradas.len(),
+                    formatear_bytes(self.total_bytes_abierto)
+                ))
+                .size(13)
+                .color(p.acento)
+            } else if self.en_curso {
+                text(format!("{}  ·  Abriendo e indexando...", ruta.display()))
+                    .size(13)
+                    .color(p.acento)
+            } else {
+                text(format!(
+                    "{}  ·  Archivo cifrado o bloqueado — introduce la contraseña y pulsa Enter",
+                    ruta.display()
+                ))
+                .size(13)
+                .color(p.texto_suave)
+            }
         } else {
             text("Ningún archivo abierto. Arrastra un archivo comprimido aquí o pulsa 'Abrir archivo...'.")
                 .size(13)
