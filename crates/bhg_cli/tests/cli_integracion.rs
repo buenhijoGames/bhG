@@ -119,3 +119,14 @@ fn comando_autocompletado_genera_scripts_para_shells() {
         );
     }
 }
+
+#[test]
+fn ayuda_cli_muestra_instrucciones_y_ejemplos_en_espanol() {
+    let out = ejecutar_bhg(&["--help"]);
+    assert!(out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("EJEMPLOS DE USO:"));
+    assert!(stdout.contains("FORMATOS SOPORTADOS:"));
+    assert!(stdout.contains("bhg comprimir"));
+    assert!(stdout.contains("bhg extraer"));
+}
