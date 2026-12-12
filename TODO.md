@@ -24,7 +24,7 @@
   - [x] `crates/bhg_cli` — Interfaz de línea de comandos (`bhg`) rápida y elegante.
   - [x] `crates/bhg_gui` — Interfaz gráfica 100% Rust nativo (Iced o Slint, a decidir).
 - [x] `chore/licencia-mit-apache`: Añadir `LICENSE-MIT`, `LICENSE-APACHE` y metadatos `license = "MIT OR Apache-2.0"`.
-- [ ] **Cumplimiento legal de licencias:** Incluir `AVISOS_TERCEROS.md` (con los avisos de copyright y licencias de Iced y todas las dependencias), comando `bhg licencia` en CLI y ventana **"Acerca de y Licencias"** en la GUI.
+- [x] **Cumplimiento legal de licencias:** Incluir `AVISOS_TERCEROS.md` (con los avisos de copyright y licencias de Iced y todas las dependencias), comando `bhg licencia` en CLI (pendiente ventana **"Acerca de y Licencias"** en la GUI).
 - [x] `docs/especificacion-formato-bhg`: Documentar el diseño binario exacto del formato `.bhg` v1 en `docs/ESPECIFICACION_BHG.md` (cabecera mágica, bloques, índice final, cifrado, BLAKE3).
 
 ---
@@ -79,10 +79,10 @@
 
 ## Fase 4 — Interfaz CLI (`bhg_cli`)
 
-- [ ] `feat/cli-comandos`:
-  - [ ] Subcomandos intuitivos en español: `comprimir`, `extraer`, `listar`, `probar` (integridad), `info`.
-  - [ ] Barras de progreso modernas, velocidad en tiempo real (MB/s), ratio de compresión y ETA (`indicatif`).
-  - [ ] Salida limpia y estética en terminal con colores semánticos.
+- [x] `feat/cli-comandos`:
+  - [x] Subcomandos intuitivos en español: `comprimir`, `extraer`, `listar`, `probar` (integridad), `info`, `licencia`.
+  - [x] Barras de progreso modernas, velocidad en tiempo real (MiB/s), ratio de compresión y ETA (`indicatif`).
+  - [x] Cancelación cooperativa segura con `Ctrl+C` (`ctrlc`).
   - [ ] Autocompletado para PowerShell, Bash, Zsh y Fish.
 
 ---
