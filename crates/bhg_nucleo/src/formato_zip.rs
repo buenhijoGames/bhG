@@ -26,6 +26,10 @@ use crate::rasgos::{
     Archivador, EntradaArchivo, Extractor, Inspector, ResumenOperacion, TipoEntrada,
 };
 use crate::seguridad::{ControladorLimites, resolver_ruta_destino};
+use crate::utilidades::{
+    GuardiaSalidaParcial, NotificadorThrottled, coincide_filtro_entrada, es_mismo_archivo_destino,
+    resolver_destino_canonico,
+};
 
 /// Motor de compresión y extracción para el formato estándar `.zip`.
 #[derive(Debug, Clone, Copy, Default)]
@@ -71,7 +75,8 @@ impl Archivador for FormatoZip {
             archivo_actual: None,
         });
 
-        let entradas = recolectar_entradas(origenes, cancelacion)?;
+        let destino_canonico = resolver_destino_canonico(destino);
+        let entradas = recolectar_entradas(origenes, destino_canonico.as_deref(), cancelacion)?;
         let bytes_totales: u64 = entradas.iter().map(|(_, _, tam, _)| *tam).sum();
         let archivos_totales = u64::try_from(entradas.len()).unwrap_or(u64::MAX);
 
@@ -82,7 +87,9 @@ impl Archivador for FormatoZip {
         }
 
         let archivo_salida = File::create(destino)?;
-        let mut escritor = ZipWriter::new(BufWriter::with_capacity(256 * 1024, archivo_salida));
+        let mut guardia = GuardiaSalidaParcial::nuevo(destino.to_path_buf());
+        let mut escritor = ZipWriter::new(BufWriter::with_capacity(512 * 1024, archivo_salida));
+        let mut notificador = NotificadorThrottled::nuevo(observador);
 
         let nivel = match opciones.perfil {
             PerfilCompresion::Rapido => 1,
@@ -90,7 +97,7 @@ impl Archivador for FormatoZip {
             PerfilCompresion::Ultra => 9,
         };
 
-        let mut buffer = vec![0u8; 64 * 1024];
+        let mut buffer = vec![0u8; 256 * 1024];
         let mut bytes_procesados: u64 = 0;
         let mut entradas_procesadas: u64 = 0;
 
@@ -132,24 +139,27 @@ impl Archivador for FormatoZip {
                     escritor.write_all(&buffer[..leidos])?;
                     bytes_procesados =
                         bytes_procesados.saturating_add(u64::try_from(leidos).unwrap_or(0));
+
+                    notificador.actualizar_si_toca(&ProgresoOperacion {
+                        etapa: EtapaOperacion::Comprimiendo,
+                        bytes_procesados,
+                        bytes_totales: Some(bytes_totales),
+                        archivos_procesados: entradas_procesadas,
+                        archivos_totales: Some(archivos_totales),
+                        archivo_actual: Some(ruta_logica.clone()),
+                    });
                 }
             }
 
             entradas_procesadas += 1;
-            observador.actualizar(&ProgresoOperacion {
-                etapa: EtapaOperacion::Comprimiendo,
-                bytes_procesados,
-                bytes_totales: Some(bytes_totales),
-                archivos_procesados: entradas_procesadas,
-                archivos_totales: Some(archivos_totales),
-                archivo_actual: Some(ruta_logica),
-            });
         }
 
         let mut archivo_final = escritor
             .finish()
             .map_err(|e| ErrorBhg::Compresion(format!("error cerrando archivo ZIP: {e}")))?;
         archivo_final.flush()?;
+        drop(archivo_final);
+        guardia.confirmar();
 
         let bytes_salida = fs::metadata(destino)?.len();
 
@@ -303,7 +313,8 @@ impl Extractor for FormatoZip {
 
         let total = zip.len();
         let mut controlador = ControladorLimites::nuevo(opciones.limites);
-        let mut buffer = vec![0u8; 64 * 1024];
+        let mut notificador = NotificadorThrottled::nuevo(observador);
+        let mut buffer = vec![0u8; 256 * 1024];
         let mut bytes_entrada: u64 = 0;
         let mut bytes_salida: u64 = 0;
         let mut entradas_procesadas: u64 = 0;
@@ -324,7 +335,7 @@ impl Extractor for FormatoZip {
                 })?
                 .into_owned();
             if let Some(ref set) = filtro
-                && !set.contains(nombre.as_str())
+                && !coincide_filtro_entrada(&nombre, set)
             {
                 continue;
             }
@@ -359,6 +370,8 @@ impl Extractor for FormatoZip {
                 let mut salida = BufWriter::new(File::create(&ruta_destino)?);
                 loop {
                     if cancelacion.esta_cancelado() {
+                        drop(salida);
+                        let _ = fs::remove_file(&ruta_destino);
                         return Err(ErrorBhg::OperacionCancelada);
                     }
                     let leidos = entrada.read(&mut buffer).map_err(|e| {
@@ -371,19 +384,20 @@ impl Extractor for FormatoZip {
                     controlador.registrar_extraidos(leidos_u64)?;
                     salida.write_all(&buffer[..leidos])?;
                     bytes_salida = bytes_salida.saturating_add(leidos_u64);
+
+                    notificador.actualizar_si_toca(&ProgresoOperacion {
+                        etapa: EtapaOperacion::Extrayendo,
+                        bytes_procesados: bytes_salida,
+                        bytes_totales: None,
+                        archivos_procesados: entradas_procesadas,
+                        archivos_totales: Some(u64::try_from(total).unwrap_or(u64::MAX)),
+                        archivo_actual: Some(nombre.clone()),
+                    });
                 }
                 salida.flush()?;
             }
 
             entradas_procesadas += 1;
-            observador.actualizar(&ProgresoOperacion {
-                etapa: EtapaOperacion::Extrayendo,
-                bytes_procesados: bytes_salida,
-                bytes_totales: None,
-                archivos_procesados: entradas_procesadas,
-                archivos_totales: Some(u64::try_from(total).unwrap_or(u64::MAX)),
-                archivo_actual: Some(nombre),
-            });
         }
 
         Ok(ResumenOperacion {
@@ -398,6 +412,7 @@ impl Extractor for FormatoZip {
 /// Recolecta las rutas a archivar devolviendo `(ruta_disco, ruta_logica, tamano, es_dir)`.
 fn recolectar_entradas(
     origenes: &[&Path],
+    destino_canonico: Option<&Path>,
     cancelacion: &ControlCancelacion,
 ) -> ResultadoBhg<Vec<(std::path::PathBuf, String, u64, bool)>> {
     let mut lista = Vec::new();
@@ -405,6 +420,9 @@ fn recolectar_entradas(
     for &origen in origenes {
         if cancelacion.esta_cancelado() {
             return Err(ErrorBhg::OperacionCancelada);
+        }
+        if es_mismo_archivo_destino(origen, destino_canonico) {
+            continue;
         }
 
         if !origen.exists() {
@@ -435,6 +453,9 @@ fn recolectar_entradas(
                     )))
                 })?;
                 let ruta = entry.path();
+                if es_mismo_archivo_destino(ruta, destino_canonico) {
+                    continue;
+                }
                 let relativa = ruta.strip_prefix(origen).unwrap_or(ruta);
                 let ruta_logica = if relativa.as_os_str().is_empty() {
                     nombre_base.to_owned()

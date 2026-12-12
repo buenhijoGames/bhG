@@ -93,10 +93,10 @@ impl<'a> NotificadorThrottled<'a> {
 
 /// Lector envoltorio que inyecta cancelación cooperativa instantánea y progreso
 /// intra-archivo en bibliotecas externas (`tar`, `sevenz-rust2`, etc.).
-pub struct LectorControlado<'a, R: Read> {
+pub struct LectorControlado<'a, 'b, R: Read> {
     interno: R,
     cancelacion: &'a ControlCancelacion,
-    notificador: &'a mut NotificadorThrottled<'a>,
+    notificador: &'a mut NotificadorThrottled<'b>,
     etapa: EtapaOperacion,
     bytes_acumulados: &'a mut u64,
     bytes_totales: Option<u64>,
@@ -105,13 +105,13 @@ pub struct LectorControlado<'a, R: Read> {
     archivo_actual: String,
 }
 
-impl<'a, R: Read> LectorControlado<'a, R> {
+impl<'a, 'b, R: Read> LectorControlado<'a, 'b, R> {
     /// Crea un nuevo lector controlado sobre `interno`.
     #[allow(clippy::too_many_arguments)]
     pub fn nuevo(
         interno: R,
         cancelacion: &'a ControlCancelacion,
-        notificador: &'a mut NotificadorThrottled<'a>,
+        notificador: &'a mut NotificadorThrottled<'b>,
         etapa: EtapaOperacion,
         bytes_acumulados: &'a mut u64,
         bytes_totales: Option<u64>,
@@ -133,7 +133,7 @@ impl<'a, R: Read> LectorControlado<'a, R> {
     }
 }
 
-impl<R: Read> Read for LectorControlado<'_, R> {
+impl<R: Read> Read for LectorControlado<'_, '_, R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         if self.cancelacion.esta_cancelado() {
             return Err(io::Error::new(
