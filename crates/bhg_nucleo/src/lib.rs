@@ -20,6 +20,7 @@ pub mod opciones;
 pub mod progreso;
 pub mod rasgos;
 pub mod seguridad;
+pub mod utilidades;
 
 pub use error::{ErrorBhg, ResultadoBhg};
 pub use formato_7z::FormatoSieteZ;
