@@ -20,7 +20,7 @@ Este proyecto utiliza los siguientes componentes de código abierto, todos ellos
 | `flate2` | Compresión y descompresión Gzip / Deflate | MIT OR Apache-2.0 |
 | `xz2` / `lzma-sys` | Compresión y descompresión XZ / LZMA2 | MIT OR Apache-2.0 |
 | `sevenz-rust2` | Compresión y descompresión `.7z` en Rust puro | Apache-2.0 |
-| `clap` | Análisis de argumentos de línea de comandos (`bhg`) | MIT OR Apache-2.0 |
+| `clap` / `clap_complete` | Análisis de argumentos y autocompletado de shells (`bhg`) | MIT OR Apache-2.0 |
 | `indicatif` | Barras de progreso y métricas en terminal | MIT |
 | `ctrlc` | Cancelación segura mediante señal `Ctrl+C` | MIT OR Apache-2.0 |
 | `iced` | Interfaz gráfica de escritorio 100% Rust nativo con aceleración GPU | MIT |

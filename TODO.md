@@ -83,7 +83,7 @@
   - [x] Subcomandos intuitivos en español: `comprimir`, `extraer`, `listar`, `probar` (integridad), `info`, `licencia`.
   - [x] Barras de progreso modernas, velocidad en tiempo real (MiB/s), ratio de compresión y ETA (`indicatif`).
   - [x] Cancelación cooperativa segura con `Ctrl+C` (`ctrlc`).
-  - [ ] Autocompletado para PowerShell, Bash, Zsh y Fish.
+  - [x] Autocompletado para PowerShell, Bash, Zsh y Fish (`bhg autocompletado`).
 
 ---
 

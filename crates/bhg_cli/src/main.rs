@@ -14,7 +14,8 @@ use bhg_nucleo::{
     OpcionesExtraccion, PerfilCompresion, PoliticaSobrescritura, ResultadoBhg, TipoEntrada,
     VERSION_APLICACION,
 };
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
+use clap_complete::{Shell, generate};
 
 use crate::barra::{ObservadorCli, formatear_bytes, formatear_velocidad};
 
@@ -109,6 +110,30 @@ impl From<SobrescrituraCli> for PoliticaSobrescritura {
     }
 }
 
+/// Intérprete de comandos para el que se genera el script de autocompletado.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum InterpreteCli {
+    /// Windows PowerShell / PowerShell 7+.
+    Powershell,
+    /// GNU Bash.
+    Bash,
+    /// Zsh.
+    Zsh,
+    /// Fish.
+    Fish,
+}
+
+impl From<InterpreteCli> for Shell {
+    fn from(valor: InterpreteCli) -> Self {
+        match valor {
+            InterpreteCli::Powershell => Self::PowerShell,
+            InterpreteCli::Bash => Self::Bash,
+            InterpreteCli::Zsh => Self::Zsh,
+            InterpreteCli::Fish => Self::Fish,
+        }
+    }
+}
+
 /// Subcomandos disponibles en `bhg`.
 #[derive(Debug, Subcommand)]
 enum Comando {
@@ -193,6 +218,13 @@ enum Comando {
 
     /// Muestra la licencia de bhG y los avisos legales de componentes de terceros.
     Licencia,
+
+    /// Genera el script de autocompletado para PowerShell, Bash, Zsh o Fish.
+    Autocompletado {
+        /// Intérprete de comandos objetivo.
+        #[arg(value_enum)]
+        interprete: InterpreteCli,
+    },
 }
 
 fn main() -> ExitCode {
@@ -389,6 +421,12 @@ fn ejecutar(comando: Comando, cancelacion: &ControlCancelacion) -> ResultadoBhg<
             );
             println!("Distribuido bajo licencia dual: MIT OR Apache-2.0\n");
             println!("{AVISOS_TERCEROS}");
+        }
+
+        Comando::Autocompletado { interprete } => {
+            let mut cmd = Cli::command();
+            let shell: Shell = interprete.into();
+            generate(shell, &mut cmd, "bhg", &mut std::io::stdout());
         }
     }
 
