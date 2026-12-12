@@ -59,13 +59,11 @@ bhg licencia
 ```text
 bhG/
 ├── Cargo.toml                  # Workspace raíz (edition 2024, unsafe_code = "forbid")
-├── GEMINI.md                   # Reglas y convenciones del proyecto
-├── TODO.md                     # Hoja de ruta por fases y ramas
 ├── LICENSE-MIT                 # Licencia MIT
 ├── LICENSE-APACHE              # Licencia Apache 2.0
 ├── AVISOS_TERCEROS.md          # Avisos legales de dependencias (incluyendo Iced)
 ├── assets/                     # Icono oficial PNG, ICO multi-resolución y RGBA
-├── docs/                       # Especificación binaria de .bhg v1.0 y estudios
+├── docs/                       # Especificación binaria de .bhg v1.0
 ├── empaquetado/                # Scripts de distribución y menú contextual opcional
 └── crates/
     ├── bhg_nucleo/             # Motor común (formatos, cifrado, seguridad, benchmarks)
