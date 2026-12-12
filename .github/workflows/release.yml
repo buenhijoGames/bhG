@@ -1,0 +1,147 @@
+name: Release Multiplataforma
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    name: Windows (x86_64) — Setup .exe + Portable .zip
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Compilar en modo release
+        run: cargo build --release --workspace
+
+      - name: Generar instalador Inno Setup (.exe)
+        shell: powershell
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          & $iscc "/DVersionApp=$version" "empaquetado\windows\bhG.iss"
+
+      - name: Generar paquete portable (.zip)
+        shell: powershell
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $dir = "dist\bhG-$tag-windows-x86_64"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Copy-Item target\release\bhg.exe, target\release\bhg-gui.exe, LICENSE-MIT, LICENSE-APACHE, AVISOS_TERCEROS.md, README.md, README.es.md, assets\icono_bhg.ico $dir
+          & target\release\bhg.exe comprimir $dir -o "dist\bhG-$tag-windows-x86_64.zip" --perfil equilibrado
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: artefactos-windows
+          path: |
+            dist/bhG-Setup-*.exe
+            dist/bhG-*-windows-x86_64.zip
+
+  linux:
+    name: Linux (x86_64) — .deb + Portable .tar.gz
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar dependencias de sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libxkbcommon-dev libwayland-dev libasound2-dev pkg-config cmake dpkg
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Compilar en modo release
+        run: cargo build --release --workspace
+
+      - name: Construir paquete .deb
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          PKG="dist/bhg_${VER}_amd64"
+          mkdir -p "$PKG/DEBIAN" "$PKG/usr/bin" "$PKG/usr/share/applications" "$PKG/usr/share/icons/hicolor/256x256/apps" "$PKG/usr/share/doc/bhg"
+          cp target/release/bhg target/release/bhg-gui "$PKG/usr/bin/"
+          cp empaquetado/linux/bhg.desktop "$PKG/usr/share/applications/"
+          cp assets/icono_bhg.png "$PKG/usr/share/icons/hicolor/256x256/apps/bhg.png"
+          cp LICENSE-MIT LICENSE-APACHE AVISOS_TERCEROS.md "$PKG/usr/share/doc/bhg/"
+          cat > "$PKG/DEBIAN/control" <<EOF
+          Package: bhg
+          Version: ${VER}
+          Section: utils
+          Priority: optional
+          Architecture: amd64
+          Maintainer: buenhijoGames
+          Description: Compresor y descompresor multiplataforma rapido y seguro en Rust
+          EOF
+          dpkg-deb --build "$PKG"
+
+      - name: Construir paquete portable .tar.gz
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          DIR="dist/bhG-${TAG}-linux-x86_64"
+          mkdir -p "$DIR"
+          cp target/release/bhg target/release/bhg-gui LICENSE-MIT LICENSE-APACHE AVISOS_TERCEROS.md README.md README.es.md assets/icono_bhg.png empaquetado/linux/bhg.desktop "$DIR/"
+          ./target/release/bhg comprimir "$DIR" -o "dist/bhG-${TAG}-linux-x86_64.tar.gz"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: artefactos-linux
+          path: |
+            dist/bhg_*.deb
+            dist/bhG-*-linux-x86_64.tar.gz
+
+  macos:
+    name: macOS — .dmg + Portable .tar.gz
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Compilar en modo release
+        run: cargo build --release --workspace
+
+      - name: Construir bhG.app y .dmg
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          mkdir -p dist/dmg/bhG.app/Contents/MacOS dist/dmg/bhG.app/Contents/Resources
+          cp target/release/bhg-gui dist/dmg/bhG.app/Contents/MacOS/bhg-gui
+          cp target/release/bhg dist/dmg/bhG.app/Contents/MacOS/bhg
+          cp empaquetado/macos/Info.plist dist/dmg/bhG.app/Contents/Info.plist
+          cp LICENSE-MIT LICENSE-APACHE AVISOS_TERCEROS.md dist/dmg/
+          ln -s /Applications dist/dmg/Applications
+          hdiutil create -volname "bhG ${TAG}" -srcfolder dist/dmg -ov -format UDZO "dist/bhG-${TAG}-macos-arm64.dmg"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: artefactos-macos
+          path: dist/bhG-*-macos-*.dmg
+
+  publicar_release:
+    name: Publicar GitHub Release
+    needs: [windows, linux, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artefactos
+          merge-multiple: true
+
+      - name: Crear Release en GitHub
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: artefactos/*
