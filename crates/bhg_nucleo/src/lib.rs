@@ -14,6 +14,7 @@ pub mod error;
 pub mod opciones;
 pub mod progreso;
 pub mod rasgos;
+pub mod seguridad;
 
 pub use error::{ErrorBhg, ResultadoBhg};
 pub use opciones::{
@@ -24,6 +25,9 @@ pub use progreso::{
     ControlCancelacion, EtapaOperacion, ObservadorProgreso, ObservadorVacio, ProgresoOperacion,
 };
 pub use rasgos::{Archivador, EntradaArchivo, Extractor, Inspector, ResumenOperacion, TipoEntrada};
+pub use seguridad::{
+    ControladorLimites, resolver_ruta_destino, validar_enlace_simbolico, validar_ruta_entrada,
+};
 
 /// Nombre oficial de la aplicación.
 pub const NOMBRE_APLICACION: &str = "bhG";

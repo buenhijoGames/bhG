@@ -36,11 +36,11 @@
   - [x] Definir `PerfilCompresion` (`Rapido`, `Equilibrado`, `Ultra`).
   - [x] Definir sistema de eventos y callbacks de progreso (`ProgresoOperacion`, cancelación segura vía `AtomicBool`).
   - [x] Definir rasgos (*traits*) comunes: `Archivador`, `Extractor`, `Inspector`.
-- [ ] `feat/nucleo-seguridad`:
-  - [ ] Protección anti **Zip Slip** (normalización y validación estricta de rutas relativas, bloqueo de `..` y rutas absolutas).
-  - [ ] Protección anti **Zip Bomb** (límite configurable de tamaño máximo y ratio de expansión).
-  - [ ] Manejo seguro de enlaces simbólicos (opción para ignorar o validar que no apunten fuera del destino).
-  - [ ] Compatibilidad multiplataforma de rutas (rutas largas en Windows `\\?\`, permisos POSIX en Linux/macOS).
+- [x] `feat/nucleo-seguridad`:
+  - [x] Protección anti **Zip Slip** (normalización y validación estricta de rutas relativas, bloqueo de `..` y rutas absolutas).
+  - [x] Protección anti **Zip Bomb** (límite configurable de tamaño máximo y ratio de expansión).
+  - [x] Manejo seguro de enlaces simbólicos (opción para ignorar o validar que no apunten fuera del destino).
+  - [x] Compatibilidad multiplataforma de rutas (bloqueo de prefijos/nombres reservados Windows y normalización de separadores).
 
 ---
 

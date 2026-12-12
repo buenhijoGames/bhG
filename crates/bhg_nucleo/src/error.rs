@@ -83,7 +83,10 @@ impl fmt::Display for ErrorBhg {
                 write!(f, "Contraseña incorrecta o datos autenticados alterados.")
             }
             Self::RutaInsegura { ruta, motivo } => {
-                write!(f, "Ruta insegura bloqueada por seguridad ('{ruta}'): {motivo}")
+                write!(
+                    f,
+                    "Ruta insegura bloqueada por seguridad ('{ruta}'): {motivo}"
+                )
             }
             Self::LimiteSeguridadExcedido(detalle) => {
                 write!(f, "Límite de seguridad excedido: {detalle}")
