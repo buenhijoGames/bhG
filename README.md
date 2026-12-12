@@ -59,11 +59,13 @@ bhg licencia
 ```text
 bhG/
 ├── Cargo.toml                  # Root workspace (Rust edition 2024, unsafe_code = "forbid")
+├── GEMINI.md                   # Project guidelines & conventions
+├── TODO.md                     # Roadmap by phase & branch
 ├── LICENSE-MIT                 # MIT License
 ├── LICENSE-APACHE              # Apache License 2.0
 ├── AVISOS_TERCEROS.md          # Third-party copyright & license notices (including Iced)
 ├── assets/                     # Official PNG, multi-res ICO, and RGBA icons
-├── docs/                       # .bhg v1.0 binary specification
+├── docs/                       # .bhg v1.0 binary specification & architecture docs
 ├── empaquetado/                # Cross-platform packaging scripts & optional context-menu helpers
 └── crates/
     ├── bhg_nucleo/             # Core engine (formats, encryption, security, benchmarks)
@@ -85,6 +87,16 @@ cargo clippy --workspace --all-targets -- -D warnings
 # Build optimized release binaries
 cargo build --release --workspace
 ```
+
+---
+
+## Code Signing Policy
+
+For signed Windows releases, free code signing is provided by [SignPath.io](https://signpath.io/), using a certificate by [SignPath Foundation](https://signpath.org/).
+
+- **Build & Provenance:** Official release binaries (`bhg.exe`, `bhg-gui.exe`, and `bhG-Setup-*.exe`) are compiled exclusively from tagged commits on `main` using GitHub-hosted runners via [`.github/workflows/release.yml`](.github/workflows/release.yml).
+- **Roles & Approval:** Source changes, reviews, and release signing approvals are managed by the project maintainer (**buenhijoGames**).
+- **Privacy & Integrity:** This software does not transmit personal data, bundle third-party installers, or include any closed-source components.
 
 ---
 
