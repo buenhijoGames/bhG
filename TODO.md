@@ -64,9 +64,9 @@
 
 ## Fase 3 — Formatos estándar (v1.0)
 
-- [ ] `feat/formato-zip`:
-  - [ ] Compresión y descompresión `.zip` (Deflate, Zstd cuando aplique, soporte ZIP64 para archivos >4 GB).
-  - [ ] Detección correcta de nombres UTF-8 y compatibilidad con archivos legacy.
+- [x] `feat/formato-zip`:
+  - [x] Compresión y descompresión `.zip` (Deflate, Zstd, soporte ZIP64 para archivos >4 GB).
+  - [x] Detección correcta de nombres UTF-8 y validación anti Zip Slip / Zip Bomb.
 - [ ] `feat/formato-tar`:
   - [ ] Soporte completo para `.tar`, `.tar.gz`, `.tar.zst` y `.tar.xz`.
   - [ ] Preservación de metadatos y permisos multiplataforma.
