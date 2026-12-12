@@ -446,3 +446,168 @@ fn respeta_politicas_de_sobrescritura() {
 
     let _ = fs::remove_dir_all(&base);
 }
+
+#[test]
+fn streaming_bhg_multibloque_y_progreso_intra_archivo() {
+    use bhg_nucleo::{ObservadorProgreso, ProgresoOperacion};
+    use std::sync::atomic::AtomicUsize;
+
+    struct ContadorProgreso(AtomicUsize);
+    impl ObservadorProgreso for ContadorProgreso {
+        fn actualizar(&self, _progreso: &ProgresoOperacion) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    let base = dir_temporal("streaming_escala");
+    let origen = base.join("grande.bin");
+    // 1.2 MiB de datos pseudo-aleatorios incompresibles (ejercita multi-bloque y fast-probe).
+    let mut estado: u64 = 0xDEAD_BEEF_1234_5678;
+    let mut datos = Vec::with_capacity(1_200_000);
+    for _ in 0..1_200_000 {
+        estado = estado
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        datos.push(u8::try_from((estado >> 33) & 0xFF).unwrap_or(0));
+    }
+    fs::write(&origen, &datos).expect("escribir archivo grande");
+
+    let paquete = base.join("grande.bhg");
+    // Bloques de 256 KiB para activar la sonda rápida de incompresibilidad y varios bloques.
+    let motor = FormatoBhg::con_tamano_bloque(256 * 1024);
+    let cancelacion = ControlCancelacion::nuevo();
+    let contador = ContadorProgreso(AtomicUsize::new(0));
+
+    motor
+        .comprimir(
+            &[origen.as_path()],
+            &paquete,
+            &OpcionesCompresion {
+                perfil: PerfilCompresion::Equilibrado,
+                ..OpcionesCompresion::default()
+            },
+            &contador,
+            &cancelacion,
+        )
+        .expect("compresión streaming exitosa");
+    assert!(
+        contador.0.load(Ordering::Relaxed) >= 2,
+        "debe emitir progreso durante la operación"
+    );
+
+    let destino = base.join("extraido");
+    motor
+        .extraer(
+            &paquete,
+            &destino,
+            &OpcionesExtraccion::default(),
+            &contador,
+            &cancelacion,
+        )
+        .expect("extracción streaming exitosa");
+
+    assert_eq!(
+        blake3::hash(&fs::read(destino.join("grande.bin")).expect("leer extraído")),
+        blake3::hash(&datos)
+    );
+
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn extraccion_selectiva_recursiva_de_carpeta_en_varios_formatos() {
+    let base = dir_temporal("sel_carpeta");
+    let origen = base.join("raiz");
+    fs::create_dir_all(origen.join("objetivo/anidada")).expect("crear objetivo");
+    fs::write(origen.join("objetivo/a.txt"), "archivo A").expect("escribir a");
+    fs::write(origen.join("objetivo/anidada/b.txt"), "archivo B").expect("escribir b");
+    fs::write(origen.join("ignorar.txt"), "no extraer").expect("escribir ignorar");
+
+    let motor = MotorBhg::nuevo();
+    let cancelacion = ControlCancelacion::nuevo();
+
+    for fmt in [
+        FormatoArchivo::Bhg,
+        FormatoArchivo::Zip,
+        FormatoArchivo::TarZst,
+        FormatoArchivo::SieteZ,
+    ] {
+        let ext = fmt.extension();
+        let paquete = base.join(format!("pack.{ext}"));
+        motor
+            .comprimir(
+                &[origen.as_path()],
+                &paquete,
+                Some(fmt),
+                &OpcionesCompresion::default(),
+                &ObservadorVacio,
+                &cancelacion,
+            )
+            .expect("comprimir");
+
+        let salida = base.join(format!("out_{}", ext.replace('.', "_")));
+        motor
+            .extraer(
+                &paquete,
+                &salida,
+                &OpcionesExtraccion {
+                    filtro_entradas: Some(vec!["raiz/objetivo".to_owned()]),
+                    ..OpcionesExtraccion::default()
+                },
+                &ObservadorVacio,
+                &cancelacion,
+            )
+            .expect("extracción selectiva de carpeta");
+
+        assert!(
+            salida.join("raiz/objetivo/a.txt").exists(),
+            "falta a.txt en .{ext}"
+        );
+        assert!(
+            salida.join("raiz/objetivo/anidada/b.txt").exists(),
+            "falta b.txt en .{ext}"
+        );
+        assert!(
+            !salida.join("raiz/ignorar.txt").exists(),
+            "no debió extraer ignorar.txt en .{ext}"
+        );
+    }
+
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn excluye_automaticamente_archivo_destino_en_misma_carpeta() {
+    let base = dir_temporal("auto_exclusion");
+    let carpeta = base.join("trabajo");
+    fs::create_dir_all(&carpeta).expect("crear carpeta");
+    fs::write(carpeta.join("nota.txt"), "hola mundo").expect("escribir nota");
+
+    // Guardar el archivo destino dentro de la propia carpeta de origen.
+    let destino_interno = carpeta.join("respaldo.bhg");
+    fs::write(&destino_interno, b"previo").expect("crear destino previo");
+
+    let motor = MotorBhg::nuevo();
+    let cancelacion = ControlCancelacion::nuevo();
+    motor
+        .comprimir(
+            &[carpeta.as_path()],
+            &destino_interno,
+            Some(FormatoArchivo::Bhg),
+            &OpcionesCompresion::default(),
+            &ObservadorVacio,
+            &cancelacion,
+        )
+        .expect("comprimir con destino interno");
+
+    let (_, entradas) = motor
+        .listar(&destino_interno, None)
+        .expect("listar destino interno");
+    assert!(entradas.iter().any(|e| e.ruta == "trabajo/nota.txt"));
+    assert!(
+        !entradas.iter().any(|e| e.ruta.ends_with("respaldo.bhg")),
+        "el archivo destino nunca debe auto-incluirse"
+    );
+
+    let _ = fs::remove_dir_all(&base);
+}
