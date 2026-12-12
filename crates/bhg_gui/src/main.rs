@@ -1,3 +1,4 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! Interfaz gráfica de escritorio 100% Rust nativo (**Iced**) para **bhG**.
 //!
 //! Desarrollada por **buenhijoGames** bajo licencia dual `MIT OR Apache-2.0`.
@@ -32,6 +33,9 @@ use crate::tema::{
 
 /// Texto legal completo de avisos de terceros incrustado en el binario GUI.
 const AVISOS_TERCEROS: &str = include_str!("../../../AVISOS_TERCEROS.md");
+
+/// Icono oficial de **bhG** en formato RGBA crudo (64×64 píxeles) para la ventana.
+const ICONO_RGBA_64: &[u8] = include_bytes!("../../../assets/icono_bhg_64.rgba");
 
 /// Secciones principales de navegación de la ventana.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -1107,6 +1111,8 @@ fn formatear_bytes(bytes: u64) -> String {
 }
 
 fn main() -> iced::Result {
+    let icono_ventana = window::icon::from_rgba(ICONO_RGBA_64.to_vec(), 64, 64).ok();
+
     iced::application(
         AplicacionBhg::nuevo,
         AplicacionBhg::actualizar,
@@ -1115,6 +1121,10 @@ fn main() -> iced::Result {
     .title(AplicacionBhg::titulo)
     .theme(AplicacionBhg::tema)
     .subscription(AplicacionBhg::suscripcion)
-    .window_size((1060.0, 720.0))
+    .window(window::Settings {
+        size: iced::Size::new(1060.0, 720.0),
+        icon: icono_ventana,
+        ..window::Settings::default()
+    })
     .run()
 }
