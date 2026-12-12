@@ -11,12 +11,14 @@
 //! - Validación estricta de seguridad (protección contra *Zip Slip* y *Zip Bombs*).
 
 pub mod error;
+pub mod formato_bhg;
 pub mod opciones;
 pub mod progreso;
 pub mod rasgos;
 pub mod seguridad;
 
 pub use error::{ErrorBhg, ResultadoBhg};
+pub use formato_bhg::FormatoBhg;
 pub use opciones::{
     FormatoArchivo, LimitesSeguridad, OpcionesCompresion, OpcionesExtraccion, PerfilCompresion,
     PoliticaEnlaces, PoliticaSobrescritura,
