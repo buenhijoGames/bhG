@@ -248,10 +248,7 @@ mod pruebas {
             FormatoArchivo::desde_ruta(Path::new("datos.7z")),
             Some(FormatoArchivo::SieteZ)
         );
-        assert_eq!(
-            FormatoArchivo::desde_ruta(Path::new("documento.pdf")),
-            None
-        );
+        assert_eq!(FormatoArchivo::desde_ruta(Path::new("documento.pdf")), None);
     }
 
     #[test]
