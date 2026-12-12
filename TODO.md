@@ -122,9 +122,9 @@
 - [x] `fix/nucleo-streaming-bhg`:
   - [x] Extracción y verificación `.bhg` en *streaming* con RAM constante $O(1)$ (~32–64 MiB máximo, eliminando la carga completa de bloques en `BTreeMap`).
   - [x] Fusión de `SegmentoBloque` contiguos (índice 16× más ligero), pool Rayon único y sonda rápida (*fast-probe*) para bloques incompresibles.
-- [ ] `feat/nucleo-progreso-y-cancelacion-instantanea`:
-  - [ ] Progreso fluido intra-archivo (cada ~50 ms) y cancelación en <50 ms en todos los formatos (`.bhg`, `.zip`, `.tar.*`, `.7z`).
-  - [ ] Eliminación automática de archivos destino truncados al cancelar o fallar, exclusión del archivo destino en el escaneo y límites de tamaño aptos para backups masivos.
+- [x] `feat/nucleo-progreso-y-cancelacion-instantanea`:
+  - [x] Progreso fluido intra-archivo (cada ~50 ms) y cancelación en <50 ms en todos los formatos (`.bhg`, `.zip`, `.tar.*`, `.7z`).
+  - [x] Eliminación automática de archivos destino truncados al cancelar o fallar, exclusión del archivo destino en el escaneo y límites de tamaño aptos para backups masivos.
 - [ ] `feat/gui-asincrona-y-telemetria`:
   - [ ] Apertura/listado asíncrono en segundo plano y diálogos `rfd::AsyncFileDialog` (cero bloqueos `"No responde"`).
   - [ ] Paginación fluida para decenas de miles de entradas, extracción recursiva al seleccionar carpetas, selector de sobrescritura y telemetría en vivo (`MiB/s`, `ETA`, archivos).

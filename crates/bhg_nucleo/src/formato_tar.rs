@@ -26,6 +26,10 @@ use crate::rasgos::{
     Archivador, EntradaArchivo, Extractor, Inspector, ResumenOperacion, TipoEntrada,
 };
 use crate::seguridad::{ControladorLimites, resolver_ruta_destino};
+use crate::utilidades::{
+    GuardiaSalidaParcial, LectorControlado, NotificadorThrottled, coincide_filtro_entrada,
+    es_mismo_archivo_destino, resolver_destino_canonico,
+};
 
 /// Códec de compresión aplicado sobre el contenedor TAR.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,7 +113,8 @@ impl Archivador for FormatoTar {
             archivo_actual: None,
         });
 
-        let entradas = recolectar_rutas_tar(origenes, cancelacion)?;
+        let destino_canonico = resolver_destino_canonico(destino);
+        let entradas = recolectar_rutas_tar(origenes, destino_canonico.as_deref(), cancelacion)?;
         let bytes_totales: u64 = entradas.iter().map(|(_, _, tam, _)| *tam).sum();
 
         if let Some(padre) = destino.parent()
@@ -119,7 +124,8 @@ impl Archivador for FormatoTar {
         }
 
         let archivo = File::create(destino)?;
-        let escritor_buf = BufWriter::with_capacity(256 * 1024, archivo);
+        let mut guardia = GuardiaSalidaParcial::nuevo(destino.to_path_buf());
+        let escritor_buf = BufWriter::with_capacity(512 * 1024, archivo);
 
         let entradas_procesadas = match self.compresion {
             CompresionTar::Gzip => {
@@ -171,6 +177,7 @@ impl Archivador for FormatoTar {
             }
         };
 
+        guardia.confirmar();
         let bytes_salida = fs::metadata(destino)?.len();
 
         Ok(ResumenOperacion {
@@ -301,8 +308,9 @@ impl Extractor for FormatoTar {
 
         let mut controlador = ControladorLimites::nuevo(opciones.limites);
         controlador.registrar_comprimidos(bytes_comprimidos);
+        let mut notificador = NotificadorThrottled::nuevo(observador);
 
-        let mut buffer = vec![0u8; 64 * 1024];
+        let mut buffer = vec![0u8; 256 * 1024];
         let mut bytes_salida: u64 = 0;
         let mut entradas_procesadas: u64 = 0;
 
@@ -314,7 +322,7 @@ impl Extractor for FormatoTar {
             let nombre = entrada.path()?.to_string_lossy().replace('\\', "/");
 
             if let Some(ref set) = filtro
-                && !set.contains(nombre.as_str())
+                && !coincide_filtro_entrada(&nombre, set)
             {
                 continue;
             }
@@ -356,19 +364,20 @@ impl Extractor for FormatoTar {
                     controlador.registrar_extraidos(leidos_u64)?;
                     salida.write_all(&buffer[..leidos])?;
                     bytes_salida = bytes_salida.saturating_add(leidos_u64);
+
+                    notificador.actualizar_si_toca(&ProgresoOperacion {
+                        etapa: EtapaOperacion::Extrayendo,
+                        bytes_procesados: bytes_salida,
+                        bytes_totales: None,
+                        archivos_procesados: entradas_procesadas,
+                        archivos_totales: None,
+                        archivo_actual: Some(nombre.clone()),
+                    });
                 }
                 salida.flush()?;
             }
 
             entradas_procesadas += 1;
-            observador.actualizar(&ProgresoOperacion {
-                etapa: EtapaOperacion::Extrayendo,
-                bytes_procesados: bytes_salida,
-                bytes_totales: None,
-                archivos_procesados: entradas_procesadas,
-                archivos_totales: None,
-                archivo_actual: Some(nombre),
-            });
         }
 
         Ok(ResumenOperacion {
@@ -397,7 +406,8 @@ fn abrir_lector_descomprimido(
     Ok(lector)
 }
 
-/// Escribe todas las entradas recolectadas dentro de un [`tar::Builder`].
+/// Escribe todas las entradas recolectadas dentro de un [`tar::Builder`] con
+/// progreso intra-archivo y cancelación instantánea.
 fn escribir_tar<W: Write>(
     escritor: W,
     entradas: &[(std::path::PathBuf, String, u64, bool)],
@@ -407,6 +417,7 @@ fn escribir_tar<W: Write>(
 ) -> ResultadoBhg<(u64, W)> {
     let mut builder = tar::Builder::new(escritor);
     let archivos_totales = u64::try_from(entradas.len()).unwrap_or(u64::MAX);
+    let mut notificador = NotificadorThrottled::nuevo(observador);
     let mut bytes_procesados: u64 = 0;
     let mut procesadas: u64 = 0;
 
@@ -418,19 +429,33 @@ fn escribir_tar<W: Write>(
         if *es_dir {
             builder.append_dir(ruta_logica, ruta_disco)?;
         } else {
-            builder.append_path_with_name(ruta_disco, ruta_logica)?;
-            bytes_procesados = bytes_procesados.saturating_add(*tamano);
+            let archivo = File::open(ruta_disco)?;
+            let meta = archivo.metadata()?;
+            let mut header = tar::Header::new_gnu();
+            header.set_metadata(&meta);
+            header.set_size(*tamano);
+            header.set_cksum();
+
+            let mut lector = LectorControlado::nuevo(
+                archivo,
+                cancelacion,
+                &mut notificador,
+                EtapaOperacion::Comprimiendo,
+                &mut bytes_procesados,
+                Some(bytes_totales),
+                procesadas,
+                Some(archivos_totales),
+                ruta_logica.clone(),
+            );
+            if let Err(err) = builder.append_data(&mut header, ruta_logica, &mut lector) {
+                if cancelacion.esta_cancelado() {
+                    return Err(ErrorBhg::OperacionCancelada);
+                }
+                return Err(ErrorBhg::EntradaSalida(err));
+            }
         }
 
         procesadas += 1;
-        observador.actualizar(&ProgresoOperacion {
-            etapa: EtapaOperacion::Comprimiendo,
-            bytes_procesados,
-            bytes_totales: Some(bytes_totales),
-            archivos_procesados: procesadas,
-            archivos_totales: Some(archivos_totales),
-            archivo_actual: Some(ruta_logica.clone()),
-        });
     }
 
     let escritor_final = builder.into_inner()?;
@@ -440,6 +465,7 @@ fn escribir_tar<W: Write>(
 /// Recolecta las rutas a empaquetar en TAR.
 fn recolectar_rutas_tar(
     origenes: &[&Path],
+    destino_canonico: Option<&Path>,
     cancelacion: &ControlCancelacion,
 ) -> ResultadoBhg<Vec<(std::path::PathBuf, String, u64, bool)>> {
     let mut lista = Vec::new();
@@ -447,6 +473,9 @@ fn recolectar_rutas_tar(
     for &origen in origenes {
         if cancelacion.esta_cancelado() {
             return Err(ErrorBhg::OperacionCancelada);
+        }
+        if es_mismo_archivo_destino(origen, destino_canonico) {
+            continue;
         }
         if !origen.exists() {
             return Err(ErrorBhg::EntradaSalida(std::io::Error::new(
@@ -476,6 +505,9 @@ fn recolectar_rutas_tar(
                     )))
                 })?;
                 let ruta = entry.path();
+                if es_mismo_archivo_destino(ruta, destino_canonico) {
+                    continue;
+                }
                 let relativa = ruta.strip_prefix(origen).unwrap_or(ruta);
                 let ruta_logica = if relativa.as_os_str().is_empty() {
                     nombre_base.to_owned()
