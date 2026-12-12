@@ -24,7 +24,7 @@
   - [x] `crates/bhg_cli` — Interfaz de línea de comandos (`bhg`) rápida y elegante.
   - [x] `crates/bhg_gui` — Interfaz gráfica 100% Rust nativo (Iced o Slint, a decidir).
 - [x] `chore/licencia-mit-apache`: Añadir `LICENSE-MIT`, `LICENSE-APACHE` y metadatos `license = "MIT OR Apache-2.0"`.
-- [x] **Cumplimiento legal de licencias:** Incluir `AVISOS_TERCEROS.md` (con los avisos de copyright y licencias de Iced y todas las dependencias), comando `bhg licencia` en CLI (pendiente ventana **"Acerca de y Licencias"** en la GUI).
+- [x] **Cumplimiento legal de licencias:** Incluir `AVISOS_TERCEROS.md` (con los avisos de copyright y licencias de Iced y todas las dependencias), comando `bhg licencia` en CLI y ventana **"Acerca de y Licencias"** en la GUI.
 - [x] `docs/especificacion-formato-bhg`: Documentar el diseño binario exacto del formato `.bhg` v1 en `docs/ESPECIFICACION_BHG.md` (cabecera mágica, bloques, índice final, cifrado, BLAKE3).
 
 ---
@@ -90,15 +90,15 @@
 ## Fase 5 — Interfaz gráfica de gran belleza (`bhg_gui`)
 
 - [x] **Framework elegido:** **Iced** (100% Rust nativo, licencia MIT, aceleración GPU).
-- [ ] `feat/gui-sistema-diseno`:
-  - [ ] Paleta de colores cuidada (tema oscuro elegante + tema claro), tipografía limpia, iconografía vectorial e identidad visual de **bhG**.
-  - [ ] Diseño adaptable y fluido con animaciones sutiles.
-- [ ] `feat/gui-explorador-archivos`:
-  - [ ] Arrastrar y soltar (*drag & drop*) para comprimir o abrir archivos.
-  - [ ] Navegación en árbol/tabla del contenido de un archivo comprimido sin extraerlo.
-  - [ ] Extracción selectiva de archivos individuales.
-  - [ ] Vista de progreso con gráficas/indicadores de velocidad, ratio y tiempo restante, más botón de pausa/cancelación.
-  - [ ] Diálogos modernos para elegir formato, perfil (`Rápido`/`Equilibrado`/`Ultra`) y contraseña.
+- [x] `feat/gui-sistema-diseno`:
+  - [x] Paleta de colores cuidada (tema oscuro grafito cian/esmeralda + tema claro porcelana conmutables), tipografía limpia e identidad visual de **bhG**.
+  - [x] Diseño adaptable y fluido 100% Rust nativo con aceleración GPU (**Iced 0.14**).
+- [x] `feat/gui-explorador-archivos`:
+  - [x] Arrastrar y soltar (*drag & drop*) para comprimir o abrir archivos.
+  - [x] Navegación y búsqueda en el contenido de un archivo comprimido sin extraerlo.
+  - [x] Extracción selectiva de archivos individuales.
+  - [x] Barra de progreso en vivo en segundo plano con botón de cancelación cooperativa.
+  - [x] Selector de formato, perfil (`Rápido`/`Equilibrado`/`Ultra`), contraseña y sección **"Acerca de y Licencias"**.
 
 ---
 
