@@ -23,13 +23,33 @@ use crate::barra::{ObservadorCli, formatear_bytes, formatear_velocidad};
 /// el cumplimiento íntegro de las licencias MIT y Apache-2.0.
 const AVISOS_TERCEROS: &str = include_str!("../../../AVISOS_TERCEROS.md");
 
+/// Instrucciones rápidas y ejemplos de uso mostrados en `bhg` y `bhg --help`.
+const INSTRUCCIONES_CLI: &str = "\
+EJEMPLOS DE USO:
+  bhg comprimir carpeta/ -o copia.bhg                Comprimir en formato propio .bhg (Equilibrado)
+  bhg comprimir a.txt b.pdf -o pack.zip -p ultra     Comprimir en .zip con perfil Ultra
+  bhg comprimir secretos/ -o boveda.bhg -c \"clave\"   Cifrar datos y nombres (Argon2id + XChaCha20)
+  bhg listar copia.bhg                               Ver el contenido sin extraer nada
+  bhg probar copia.bhg                               Verificar integridad BLAKE3 / CRC sin escribir
+  bhg extraer copia.bhg -d salida/                   Extraer todo (detección automática de formato)
+  bhg extraer copia.bhg -d salida/ --solo ruta.txt   Extraer solo un archivo concreto en O(1)
+  bhg autocompletado powershell                      Generar autocompletado para PowerShell/Bash/Zsh/Fish
+
+FORMATOS SOPORTADOS:
+  .bhg (propio de alto rendimiento), .zip, .tar.zst, .tar.gz, .tar.xz, .7z
+
+AYUDA DETALLADA POR COMANDO:
+  bhg <comando> --help";
+
 /// Compresor y descompresor de archivos multiplataforma desarrollado por buenhijoGames.
 #[derive(Debug, Parser)]
 #[command(
     name = "bhg",
     version = VERSION_APLICACION,
     about = "bhG — Compresor y descompresor multiplataforma de alto rendimiento (buenhijoGames)",
-    long_about = None
+    long_about = None,
+    arg_required_else_help = true,
+    after_help = INSTRUCCIONES_CLI
 )]
 struct Cli {
     /// Subcomando a ejecutar.
@@ -138,6 +158,10 @@ impl From<InterpreteCli> for Shell {
 #[derive(Debug, Subcommand)]
 enum Comando {
     /// Comprime uno o más archivos o carpetas en un paquete.
+    #[command(
+        after_help = "EJEMPLOS:\n  bhg comprimir docs/ -o docs.bhg\n  bhg comprimir foto.png notas.txt -o pack.zip -p rapido\n  bhg comprimir privado/ -o caja.bhg -c \"mi-contraseña\""
+    )]
+    #[command(after_help = "EJEMPLOS:\n  bhg comprimir docs/ -o docs.bhg\n  bhg comprimir foto.png notas.txt -o pack.zip -p rapido\n  bhg comprimir privado/ -o caja.bhg -c \"mi-contraseña\"")]
     Comprimir {
         /// Rutas de archivos o directorios de origen.
         #[arg(required = true)]
@@ -165,6 +189,10 @@ enum Comando {
     },
 
     /// Extrae un archivo comprimido detectando su formato automáticamente.
+    #[command(
+        after_help = "EJEMPLOS:\n  bhg extraer docs.bhg -d ./destino\n  bhg extraer respaldo.zip -d ./out -s sobrescribir\n  bhg extraer docs.bhg -d ./out --solo docs/leeme.md"
+    )]
+    #[command(after_help = "EJEMPLOS:\n  bhg extraer docs.bhg -d ./destino\n  bhg extraer respaldo.zip -d ./out -s sobrescribir\n  bhg extraer docs.bhg -d ./out --solo docs/leeme.md")]
     Extraer {
         /// Ruta del archivo comprimido a extraer.
         archivo: PathBuf,
