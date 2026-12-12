@@ -26,3 +26,9 @@ desktop.ini
 *.zip
 *.7z
 *.tar.*
+
+# Notas internas y configuración local de asistente (no publicar en GitHub)
+GEMINI.md
+TODO.md
+docs/ESTUDIO_PROFUNDO_MEJORAS.md
+docs/OPCIONES_INSTALADOR.md

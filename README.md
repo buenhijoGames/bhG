@@ -59,13 +59,11 @@ bhg licencia
 ```text
 bhG/
 ├── Cargo.toml                  # Root workspace (Rust edition 2024, unsafe_code = "forbid")
-├── GEMINI.md                   # Project guidelines & conventions
-├── TODO.md                     # Roadmap by phase & branch
 ├── LICENSE-MIT                 # MIT License
 ├── LICENSE-APACHE              # Apache License 2.0
 ├── AVISOS_TERCEROS.md          # Third-party copyright & license notices (including Iced)
 ├── assets/                     # Official PNG, multi-res ICO, and RGBA icons
-├── docs/                       # .bhg v1.0 binary specification & architecture docs
+├── docs/                       # .bhg v1.0 binary specification
 ├── empaquetado/                # Cross-platform packaging scripts & optional context-menu helpers
 └── crates/
     ├── bhg_nucleo/             # Core engine (formats, encryption, security, benchmarks)
