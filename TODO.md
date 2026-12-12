@@ -112,7 +112,29 @@
 - [x] `feat/empaquetado-multiplataforma`:
   - [x] Scripts opcionales de integración con el menú contextual de Windows (`HKCU`) y plantillas `.desktop` (Linux) / `Info.plist` (macOS) en `empaquetado/`.
   - [x] Script `empaquetado/empaquetar_windows.ps1` y guía de distribución multiplataforma listos para generar paquetes portables con licencias y avisos incluidos.
-- [ ] **Futuro (v2.0):**
-  - [ ] Formatos adicionales (`.bz2`, `.lz4`, `.brotli`, lectura de `.rar`).
-  - [ ] Deduplicación por bloques (FastCDC) en formato `.bhg` v2.
-  - [ ] División en volúmenes (*split archives*).
+
+---
+
+## Fase 7 — Motor Streaming v0.2 y GUI sin bloqueos (escala multi-GiB)
+
+> Ver diagnóstico completo en [docs/ESTUDIO_PROFUNDO_MEJORAS.md](docs/ESTUDIO_PROFUNDO_MEJORAS.md).
+
+- [ ] `fix/nucleo-streaming-bhg`:
+  - [ ] Extracción y verificación `.bhg` en *streaming* con RAM constante $O(1)$ (~32–64 MiB máximo, eliminando la carga completa de bloques en `BTreeMap`).
+  - [ ] Fusión de `SegmentoBloque` contiguos (índice 16× más ligero), pool Rayon único, sonda rápida para bloques incompresibles y *pipeline* I/O ↔ CPU.
+- [ ] `feat/nucleo-progreso-y-cancelacion-instantanea`:
+  - [ ] Progreso fluido intra-archivo (cada ~50 ms) y cancelación en <50 ms en todos los formatos (`.bhg`, `.zip`, `.tar.*`, `.7z`).
+  - [ ] Eliminación automática de archivos destino truncados al cancelar o fallar, exclusión del archivo destino en el escaneo y límites de tamaño aptos para backups masivos.
+- [ ] `feat/gui-asincrona-y-telemetria`:
+  - [ ] Apertura/listado asíncrono en segundo plano y diálogos `rfd::AsyncFileDialog` (cero bloqueos `"No responde"`).
+  - [ ] Paginación fluida para decenas de miles de entradas, extracción recursiva al seleccionar carpetas, selector de sobrescritura y telemetría en vivo (`MiB/s`, `ETA`, archivos).
+- [ ] `test/escala-y-streaming`:
+  - [ ] Tests de extracción en streaming, limpieza tras cancelación y extracción selectiva de subcarpetas.
+
+---
+
+## Futuro (v2.0)
+
+- [ ] Formatos adicionales (`.bz2`, `.lz4`, `.brotli`, lectura de `.rar`).
+- [ ] Deduplicación por bloques (FastCDC) en formato `.bhg` v2.
+- [ ] División en volúmenes (*split archives*).
