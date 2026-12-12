@@ -18,12 +18,15 @@ repository = ""
 argon2 = "0.5"
 blake3 = "1.8"
 chacha20poly1305 = "0.10"
+flate2 = "1.1"
 getrandom = "0.4"
 rayon = "1.12"
+tar = "0.4"
 walkdir = "3.1"
+xz2 = "0.1"
 zeroize = "1.9"
 zip = { version = "9", default-features = false, features = ["deflate", "zstd"] }
-zstd = "0.14"
+zstd = { version = "0.14", features = ["zstdmt"] }
 
 [workspace.lints.rust]
 missing_docs = "warn"
