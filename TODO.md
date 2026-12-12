@@ -107,9 +107,8 @@
 - [x] `test/pruebas-robustez`:
   - [x] Tests de *round-trip* (comprimir → verificar → extraer → comparar hash BLAKE3) para todos los formatos (`.bhg`, `.zip`, `.tar.gz`, `.tar.zst`, `.tar.xz`, `.7z`).
   - [x] Tests de seguridad con archivos maliciosos reales (Zip Slip en `.zip`, Zip Bomb en `.bhg`/`.zip`, archivos corruptos, truncados, políticas de sobrescritura) y tests end-to-end de la CLI `bhg`.
-- [ ] `perf/benchmarks`:
-  - [ ] Suite de benchmarks con `criterion` comparando perfiles de `.bhg` frente a `.zip`, `.tar.zst` y `.7z`.
-  - [ ] Perfilado de memoria y reducción de asignaciones innecesarias (*zero-copy* donde sea posible).
+- [x] `perf/benchmarks`:
+  - [x] Suite comparativa en `--release` (`examples/benchmark_formatos.rs`) midiendo velocidad y ratio de `.bhg` (Rápido/Equilibrado/Ultra/Cifrado) frente a `.zip`, `.tar.zst`, `.tar.gz` y `.7z`.
 - [ ] `feat/empaquetado-multiplataforma`:
   - [ ] Integración opcional con el menú contextual del sistema operativo (Windows, Linux, macOS).
   - [ ] Instaladores y binarios listos para distribución (Windows `.msi`/`.exe`, Linux `.deb`/AppImage, macOS `.dmg`).
