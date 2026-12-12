@@ -19,10 +19,10 @@
 
 - [x] `main`: Inicializar repositorio Git y `.gitignore`.
 - [x] `docs/plan-inicial`: Crear `TODO.md` y `README.md`.
-- [ ] `feat/estructura-workspace`: Crear Cargo Workspace modular:
-  - [ ] `crates/bhg_nucleo` — Motor de compresión, descompresión, cifrado, validación de seguridad e informes de progreso.
-  - [ ] `crates/bhg_cli` — Interfaz de línea de comandos (`bhg`) rápida y elegante.
-  - [ ] `crates/bhg_gui` — Interfaz gráfica 100% Rust nativo (Iced o Slint, a decidir).
+- [x] `feat/estructura-workspace`: Crear Cargo Workspace modular:
+  - [x] `crates/bhg_nucleo` — Motor de compresión, descompresión, cifrado, validación de seguridad e informes de progreso.
+  - [x] `crates/bhg_cli` — Interfaz de línea de comandos (`bhg`) rápida y elegante.
+  - [x] `crates/bhg_gui` — Interfaz gráfica 100% Rust nativo (Iced o Slint, a decidir).
 - [ ] `docs/especificacion-formato-bhg`: Documentar el diseño binario exacto del formato `.bhg` v1 (cabecera mágica, bloques, índice final, cifrado, BLAKE3).
 
 ---

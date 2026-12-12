@@ -1,0 +1,11 @@
+[package]
+name = "bhg_nucleo"
+description = "Motor principal de compresión, descompresión, cifrado y seguridad de bhG."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

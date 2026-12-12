@@ -1,0 +1,16 @@
+[package]
+name = "bhg_cli"
+description = "Interfaz de línea de comandos (CLI) para bhG."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "bhg"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+bhg_nucleo = { path = "../bhg_nucleo" }

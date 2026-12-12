@@ -1,0 +1,16 @@
+[package]
+name = "bhg_gui"
+description = "Interfaz gráfica de escritorio 100% Rust nativo para bhG."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "bhg-gui"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+bhg_nucleo = { path = "../bhg_nucleo" }
