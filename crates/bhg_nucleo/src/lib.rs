@@ -10,58 +10,26 @@
 //! - Cifrado autenticado moderno y verificación de integridad con BLAKE3.
 //! - Validación estricta de seguridad (protección contra *Zip Slip* y *Zip Bombs*).
 
+pub mod error;
+pub mod opciones;
+pub mod progreso;
+pub mod rasgos;
+
+pub use error::{ErrorBhg, ResultadoBhg};
+pub use opciones::{
+    FormatoArchivo, LimitesSeguridad, OpcionesCompresion, OpcionesExtraccion, PerfilCompresion,
+    PoliticaEnlaces, PoliticaSobrescritura,
+};
+pub use progreso::{
+    ControlCancelacion, EtapaOperacion, ObservadorProgreso, ObservadorVacio, ProgresoOperacion,
+};
+pub use rasgos::{Archivador, EntradaArchivo, Extractor, Inspector, ResumenOperacion, TipoEntrada};
+
 /// Nombre oficial de la aplicación.
 pub const NOMBRE_APLICACION: &str = "bhG";
 
 /// Versión actual del núcleo, sincronizada con `Cargo.toml`.
 pub const VERSION_APLICACION: &str = env!("CARGO_PKG_VERSION");
-
-/// Perfil de compresión seleccionable por el usuario.
-///
-/// Cada perfil ajusta el equilibrio entre velocidad de procesamiento y
-/// ratio de compresión final.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum PerfilCompresion {
-    /// Prioriza la máxima velocidad con un consumo mínimo de CPU.
-    Rapido,
-    /// Equilibrio óptimo entre velocidad y tamaño final (valor por defecto).
-    #[default]
-    Equilibrado,
-    /// Prioriza la máxima reducción de tamaño posible.
-    Ultra,
-}
-
-/// Formatos de archivo soportados por **bhG** en su primera versión.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FormatoArchivo {
-    /// Formato propio de alto rendimiento de bhG (`.bhg`).
-    Bhg,
-    /// Formato estándar ZIP (`.zip`).
-    Zip,
-    /// Archivo TAR comprimido con Gzip (`.tar.gz`).
-    TarGz,
-    /// Archivo TAR comprimido con Zstandard (`.tar.zst`).
-    TarZst,
-    /// Archivo TAR comprimido con XZ/LZMA2 (`.tar.xz`).
-    TarXz,
-    /// Formato estándar 7-Zip (`.7z`).
-    SieteZ,
-}
-
-impl FormatoArchivo {
-    /// Devuelve la extensión principal asociada al formato (sin el punto inicial).
-    #[must_use]
-    pub const fn extension(self) -> &'static str {
-        match self {
-            Self::Bhg => "bhg",
-            Self::Zip => "zip",
-            Self::TarGz => "tar.gz",
-            Self::TarZst => "tar.zst",
-            Self::TarXz => "tar.xz",
-            Self::SieteZ => "7z",
-        }
-    }
-}
 
 #[cfg(test)]
 mod pruebas {
