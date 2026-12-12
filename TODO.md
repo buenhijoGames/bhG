@@ -128,8 +128,8 @@
 - [x] `feat/gui-asincrona-y-telemetria`:
   - [x] Apertura/listado asíncrono en segundo plano y diálogos `rfd::AsyncFileDialog` (cero bloqueos `"No responde"`).
   - [x] Paginación fluida para decenas de miles de entradas, extracción recursiva al seleccionar carpetas, selector de sobrescritura y telemetría en vivo (`MiB/s`, `ETA`, archivos).
-- [ ] `test/escala-y-streaming`:
-  - [ ] Tests de extracción en streaming, limpieza tras cancelación y extracción selectiva de subcarpetas.
+- [x] `test/escala-y-streaming`:
+  - [x] Tests de extracción en streaming, limpieza tras cancelación, exclusión de destino interno y extracción selectiva de subcarpetas.
 
 ---
 

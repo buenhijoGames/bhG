@@ -161,7 +161,6 @@ enum Comando {
     #[command(
         after_help = "EJEMPLOS:\n  bhg comprimir docs/ -o docs.bhg\n  bhg comprimir foto.png notas.txt -o pack.zip -p rapido\n  bhg comprimir privado/ -o caja.bhg -c \"mi-contraseña\""
     )]
-    #[command(after_help = "EJEMPLOS:\n  bhg comprimir docs/ -o docs.bhg\n  bhg comprimir foto.png notas.txt -o pack.zip -p rapido\n  bhg comprimir privado/ -o caja.bhg -c \"mi-contraseña\"")]
     Comprimir {
         /// Rutas de archivos o directorios de origen.
         #[arg(required = true)]
@@ -192,7 +191,6 @@ enum Comando {
     #[command(
         after_help = "EJEMPLOS:\n  bhg extraer docs.bhg -d ./destino\n  bhg extraer respaldo.zip -d ./out -s sobrescribir\n  bhg extraer docs.bhg -d ./out --solo docs/leeme.md"
     )]
-    #[command(after_help = "EJEMPLOS:\n  bhg extraer docs.bhg -d ./destino\n  bhg extraer respaldo.zip -d ./out -s sobrescribir\n  bhg extraer docs.bhg -d ./out --solo docs/leeme.md")]
     Extraer {
         /// Ruta del archivo comprimido a extraer.
         archivo: PathBuf,
