@@ -1,0 +1,27 @@
+# Artefactos de compilación de Rust / Cargo
+/target/
+**/*.rs.bk
+*.pdb
+
+# Archivos de bloqueo solo si fuera librería pura (en aplicaciones con binarios se conserva Cargo.lock)
+# Cargo.lock
+
+# Archivos generados por IDEs y editores
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Archivos del sistema operativo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Archivos temporales y de pruebas locales
+/tmp/
+/pruebas_locales/
+*.bhg
+*.zip
+*.7z
+*.tar.*
