@@ -10,8 +10,8 @@
 
 - [x] **Nombre verificado:** `bhG` (libre en `crates.io` y sin colisiones en software de compresión).
 - [x] **Control de versiones:** Repositorio Git inicializado en `main`. Cada funcionalidad o fase se desarrolla en su propia rama (`docs/*`, `feat/*`, `fix/*`, `perf/*`, `test/*`).
-- [ ] **Código 100% en español:** Identificadores, módulos, tipos, errores, comentarios, documentación `///` y mensajes de interfaz.
-- [ ] **Calidad y robustez:** `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, tests unitarios y de integración en cada rama.
+- [x] **Código 100% en español:** Identificadores, módulos, tipos, errores, comentarios, documentación `///` y mensajes de interfaz.
+- [x] **Calidad y robustez:** `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, tests unitarios y de integración en cada rama.
 
 ---
 
@@ -109,9 +109,9 @@
   - [x] Tests de seguridad con archivos maliciosos reales (Zip Slip en `.zip`, Zip Bomb en `.bhg`/`.zip`, archivos corruptos, truncados, políticas de sobrescritura) y tests end-to-end de la CLI `bhg`.
 - [x] `perf/benchmarks`:
   - [x] Suite comparativa en `--release` (`examples/benchmark_formatos.rs`) midiendo velocidad y ratio de `.bhg` (Rápido/Equilibrado/Ultra/Cifrado) frente a `.zip`, `.tar.zst`, `.tar.gz` y `.7z`.
-- [ ] `feat/empaquetado-multiplataforma`:
-  - [ ] Integración opcional con el menú contextual del sistema operativo (Windows, Linux, macOS).
-  - [ ] Instaladores y binarios listos para distribución (Windows `.msi`/`.exe`, Linux `.deb`/AppImage, macOS `.dmg`).
+- [x] `feat/empaquetado-multiplataforma`:
+  - [x] Scripts opcionales de integración con el menú contextual de Windows (`HKCU`) y plantillas `.desktop` (Linux) / `Info.plist` (macOS) en `empaquetado/`.
+  - [x] Script `empaquetado/empaquetar_windows.ps1` y guía de distribución multiplataforma listos para generar paquetes portables con licencias y avisos incluidos.
 - [ ] **Futuro (v2.0):**
   - [ ] Formatos adicionales (`.bz2`, `.lz4`, `.brotli`, lectura de `.rar`).
   - [ ] Deduplicación por bloques (FastCDC) en formato `.bhg` v2.

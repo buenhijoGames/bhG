@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=bhG
+GenericName=Compresor de archivos
+Comment=Compresor y descompresor multiplataforma de alto rendimiento (buenhijoGames)
+Exec=bhg-gui %F
+Icon=bhg
+Terminal=false
+Categories=Utility;Archiving;Compression;
+MimeType=application/x-bhg;application/zip;application/x-7z-compressed;application/gzip;application/zstd;application/x-xz;application/x-tar;
+StartupNotify=true
