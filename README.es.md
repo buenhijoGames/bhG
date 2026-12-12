@@ -1,0 +1,96 @@
+<div align="center">
+  <img src="assets/icono_bhg.png" alt="Icono oficial de bhG" width="128" height="128" />
+  <h1>bhG</h1>
+  <p><strong>Compresor y descompresor de archivos multiplataforma, rápido y seguro en Rust</strong><br />
+  por <strong>buenhijoGames</strong></p>
+  <p>
+    <a href="README.md">🇬🇧 English</a> &nbsp;|&nbsp; <strong>🇪🇸 Español</strong>
+  </p>
+</div>
+
+---
+
+## Pilares principales
+
+- **Gran belleza:** Interfaz gráfica de escritorio 100% Rust nativo con **Iced** (aceleración GPU), tema oscuro grafito + cian/esmeralda y tema claro porcelana conmutables, arrastrar y soltar (*drag & drop*), extracción selectiva y telemetría en vivo (`MiB/s`, `ETA`).
+- **Velocidad extrema:** Compresión y descompresión paralela multihilo (**Zstandard + Rayon**), sonda rápida (*fast-probe*) para omitir bloques incompresibles, extracción y verificación en *streaming* con RAM constante $O(1)$ y acceso aleatorio en $O(1)$.
+- **Robustez y seguridad:** `unsafe_code = "forbid"` en todo el workspace, protección estricta anti *Zip Slip* y anti *Zip Bomb*, verificación criptográfica **BLAKE3** y cifrado autenticado **Argon2id + XChaCha20-Poly1305** (oculta datos y nombres de archivo) con borrado seguro de claves (`zeroize`).
+- **Versatilidad:**
+  - **Formato propio de alto rendimiento (`.bhg`)** con perfiles seleccionables (`Rapido`, `Equilibrado`, `Ultra`) — ver [docs/ESPECIFICACION_BHG.md](docs/ESPECIFICACION_BHG.md).
+  - **Formatos estándar:** `.zip`, `.tar.zst`, `.tar.gz`, `.tar.xz` y `.7z`, con detección automática por números mágicos.
+
+---
+
+## Uso rápido
+
+### Interfaz gráfica (`bhg-gui`)
+```powershell
+cargo run --release -p bhg_gui
+```
+
+### Línea de comandos (`bhg`)
+```powershell
+# Comprimir con el formato propio .bhg (perfiles: rapido, equilibrado, ultra)
+bhg comprimir mi_carpeta -o respaldo.bhg --perfil equilibrado
+
+# Comprimir con cifrado autenticado Argon2id + XChaCha20-Poly1305
+bhg comprimir secretos/ -o boveda.bhg -c "mi-contraseña"
+
+# Listar, analizar y verificar integridad (detección automática por firma mágica)
+bhg listar respaldo.bhg
+bhg info respaldo.bhg
+bhg probar respaldo.bhg
+
+# Extraer todo o extraer solo archivos/carpetas concretas (acceso aleatorio O(1))
+bhg extraer respaldo.bhg -d salida/
+bhg extraer respaldo.bhg -d salida/ --solo mi_carpeta/documento.txt
+
+# Generar autocompletado para PowerShell, Bash, Zsh o Fish
+bhg autocompletado powershell
+
+# Consultar licencias y avisos de terceros
+bhg licencia
+```
+
+---
+
+## Estructura del workspace
+
+```text
+bhG/
+├── Cargo.toml                  # Workspace raíz (edition 2024, unsafe_code = "forbid")
+├── GEMINI.md                   # Reglas y convenciones del proyecto
+├── TODO.md                     # Hoja de ruta por fases y ramas
+├── LICENSE-MIT                 # Licencia MIT
+├── LICENSE-APACHE              # Licencia Apache 2.0
+├── AVISOS_TERCEROS.md          # Avisos legales de dependencias (incluyendo Iced)
+├── assets/                     # Icono oficial PNG, ICO multi-resolución y RGBA
+├── docs/                       # Especificación binaria de .bhg v1.0 y estudios
+├── empaquetado/                # Scripts de distribución y menú contextual opcional
+└── crates/
+    ├── bhg_nucleo/             # Motor común (formatos, cifrado, seguridad, benchmarks)
+    ├── bhg_cli/                # Binario CLI (`bhg`)
+    └── bhg_gui/                # Aplicación gráfica nativa en Iced (`bhg-gui`)
+```
+
+---
+
+## Compilación desde el código fuente
+
+```powershell
+# Ejecutar todas las pruebas unitarias y de integración
+cargo test --workspace
+
+# Ejecutar clippy estricto
+cargo clippy --workspace --all-targets -- -D warnings
+
+# Compilar binarios optimizados en modo release
+cargo build --release --workspace
+```
+
+---
+
+## Licencias
+
+Distribuido bajo licencia dual **`MIT OR Apache-2.0`** ([LICENSE-MIT](LICENSE-MIT) / [LICENSE-APACHE](LICENSE-APACHE)).  
+Los avisos de copyright y licencias de terceros (incluyendo **Iced**) están disponibles en [AVISOS_TERCEROS.md](AVISOS_TERCEROS.md), mediante `bhg licencia` y en la sección **Acerca de y Licencias** de la aplicación gráfica.
