@@ -20,6 +20,7 @@ desktop.ini
 
 # Archivos temporales y de pruebas locales
 /tmp/
+/dist/
 /pruebas_locales/
 *.bhg
 *.zip
