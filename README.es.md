@@ -88,6 +88,16 @@ cargo build --release --workspace
 
 ---
 
+## Política de firma de código (*Code Signing Policy*)
+
+Para los lanzamientos firmados de Windows, la firma de código gratuita es proporcionada por [SignPath.io](https://signpath.io/), utilizando un certificado de [SignPath Foundation](https://signpath.org/).
+
+- **Compilación y procedencia:** Los binarios oficiales de lanzamiento (`bhg.exe`, `bhg-gui.exe` y `bhG-Setup-*.exe`) se compilan exclusivamente a partir de *tags* en `main` mediante *runners* alojados en GitHub a través de [`.github/workflows/release.yml`](.github/workflows/release.yml).
+- **Roles y aprobación:** Los cambios de código, revisiones y aprobaciones de firma de lanzamientos son gestionados por el mantenedor del proyecto (**buenhijoGames**).
+- **Privacidad e integridad:** Este software no transmite datos personales, no incluye instaladores de terceros ni contiene componentes de código cerrado.
+
+---
+
 ## Licencias
 
 Distribuido bajo licencia dual **`MIT OR Apache-2.0`** ([LICENSE-MIT](LICENSE-MIT) / [LICENSE-APACHE](LICENSE-APACHE)).  
