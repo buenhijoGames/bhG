@@ -15,3 +15,5 @@ workspace = true
 
 [dependencies]
 bhg_nucleo = { path = "../bhg_nucleo" }
+iced = { workspace = true }
+rfd = { workspace = true }

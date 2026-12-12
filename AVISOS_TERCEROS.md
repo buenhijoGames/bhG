@@ -23,7 +23,8 @@ Este proyecto utiliza los siguientes componentes de código abierto, todos ellos
 | `clap` | Análisis de argumentos de línea de comandos (`bhg`) | MIT OR Apache-2.0 |
 | `indicatif` | Barras de progreso y métricas en terminal | MIT |
 | `ctrlc` | Cancelación segura mediante señal `Ctrl+C` | MIT OR Apache-2.0 |
-| `iced` *(Fase 5 — GUI)* | Interfaz gráfica de escritorio 100% Rust nativo con aceleración GPU | MIT |
+| `iced` | Interfaz gráfica de escritorio 100% Rust nativo con aceleración GPU | MIT |
+| `rfd` | Diálogos nativos multiplataforma de selección de archivos y carpetas | MIT |
 
 ## Cumplimiento de licencia MIT (Iced y componentes MIT)
 
