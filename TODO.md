@@ -67,9 +67,9 @@
 - [x] `feat/formato-zip`:
   - [x] Compresión y descompresión `.zip` (Deflate, Zstd, soporte ZIP64 para archivos >4 GB).
   - [x] Detección correcta de nombres UTF-8 y validación anti Zip Slip / Zip Bomb.
-- [ ] `feat/formato-tar`:
-  - [ ] Soporte completo para `.tar`, `.tar.gz`, `.tar.zst` y `.tar.xz`.
-  - [ ] Preservación de metadatos y permisos multiplataforma.
+- [x] `feat/formato-tar`:
+  - [x] Soporte completo para `.tar.gz`, `.tar.zst` y `.tar.xz`.
+  - [x] Preservación de metadatos y protección anti Zip Slip / Zip Bomb.
 - [ ] `feat/formato-7z`:
   - [ ] Compresión y descompresión `.7z` con `sevenz-rust2`.
 - [ ] `feat/deteccion-automatica`:

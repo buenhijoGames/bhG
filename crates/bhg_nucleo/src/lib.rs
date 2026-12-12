@@ -12,6 +12,7 @@
 
 pub mod error;
 pub mod formato_bhg;
+pub mod formato_tar;
 pub mod formato_zip;
 pub mod opciones;
 pub mod progreso;
@@ -20,6 +21,7 @@ pub mod seguridad;
 
 pub use error::{ErrorBhg, ResultadoBhg};
 pub use formato_bhg::FormatoBhg;
+pub use formato_tar::{CompresionTar, FormatoTar};
 pub use formato_zip::FormatoZip;
 pub use opciones::{
     FormatoArchivo, LimitesSeguridad, OpcionesCompresion, OpcionesExtraccion, PerfilCompresion,
