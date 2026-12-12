@@ -94,7 +94,7 @@ Para los lanzamientos firmados de Windows, la firma de código gratuita es propo
 
 - **Compilación y procedencia:** Los binarios oficiales de lanzamiento (`bhg.exe`, `bhg-gui.exe` y `bhG-Setup-*.exe`) se compilan exclusivamente a partir de *tags* en `main` mediante *runners* alojados en GitHub a través de [`.github/workflows/release.yml`](.github/workflows/release.yml).
 - **Roles y aprobación:** Los cambios de código, revisiones y aprobaciones de firma de lanzamientos son gestionados por el mantenedor del proyecto (**buenhijoGames**).
-- **Privacidad e integridad:** Este software no transmite datos personales, no incluye instaladores de terceros ni contiene componentes de código cerrado.
+- **Privacidad e integridad:** Este software no transmite datos personales, no incluye instaladores de terceros ni contiene componentes de código cerrado. Consulta nuestra [Política de privacidad](PRIVACY.md).
 
 ---
 
