@@ -119,9 +119,9 @@
 
 > Ver diagnóstico completo en [docs/ESTUDIO_PROFUNDO_MEJORAS.md](docs/ESTUDIO_PROFUNDO_MEJORAS.md).
 
-- [ ] `fix/nucleo-streaming-bhg`:
-  - [ ] Extracción y verificación `.bhg` en *streaming* con RAM constante $O(1)$ (~32–64 MiB máximo, eliminando la carga completa de bloques en `BTreeMap`).
-  - [ ] Fusión de `SegmentoBloque` contiguos (índice 16× más ligero), pool Rayon único, sonda rápida para bloques incompresibles y *pipeline* I/O ↔ CPU.
+- [x] `fix/nucleo-streaming-bhg`:
+  - [x] Extracción y verificación `.bhg` en *streaming* con RAM constante $O(1)$ (~32–64 MiB máximo, eliminando la carga completa de bloques en `BTreeMap`).
+  - [x] Fusión de `SegmentoBloque` contiguos (índice 16× más ligero), pool Rayon único y sonda rápida (*fast-probe*) para bloques incompresibles.
 - [ ] `feat/nucleo-progreso-y-cancelacion-instantanea`:
   - [ ] Progreso fluido intra-archivo (cada ~50 ms) y cancelación en <50 ms en todos los formatos (`.bhg`, `.zip`, `.tar.*`, `.7z`).
   - [ ] Eliminación automática de archivos destino truncados al cancelar o fallar, exclusión del archivo destino en el escaneo y límites de tamaño aptos para backups masivos.

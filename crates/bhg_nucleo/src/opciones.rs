@@ -149,10 +149,10 @@ pub struct LimitesSeguridad {
 impl Default for LimitesSeguridad {
     fn default() -> Self {
         Self {
-            // 64 GiB máximo total por defecto (amplio para uso real, seguro contra bombas)
-            tamano_maximo_total: Some(64 * 1024 * 1024 * 1024),
-            // 16 GiB máximo por archivo individual por defecto
-            tamano_maximo_archivo: Some(16 * 1024 * 1024 * 1024),
+            // 1 TiB máximo total por defecto (apto para backups masivos sin perder defensa)
+            tamano_maximo_total: Some(1024 * 1024 * 1024 * 1024),
+            // 256 GiB máximo por archivo individual por defecto
+            tamano_maximo_archivo: Some(256 * 1024 * 1024 * 1024),
             // Ratio máximo 1000:1 (protege contra bombas extremas sin bloquear logs/ceros normales)
             ratio_maximo_expansion: Some(1000),
             // Máximo 64 niveles de carpetas anidadas
