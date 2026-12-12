@@ -12,7 +12,7 @@ edition = "2024"
 authors = ["buenhijoGames"]
 license = "MIT OR Apache-2.0"
 description = "bhG: compresor y descompresor de archivos multiplataforma, rápido, robusto y de gran belleza."
-repository = ""
+repository = "https://github.com/buenhijoGames/bhG"
 
 [workspace.dependencies]
 argon2 = "0.5"

@@ -1,67 +1,96 @@
-# bhG
+<div align="center">
+  <img src="assets/icono_bhg.png" alt="bhG official icon" width="128" height="128" />
+  <h1>bhG</h1>
+  <p><strong>High-performance, secure, cross-platform file archiver &amp; compressor written in Rust</strong><br />
+  by <strong>buenhijoGames</strong></p>
+  <p>
+    <strong>🇬🇧 English</strong> &nbsp;|&nbsp; <a href="README.es.md">🇪🇸 Español</a>
+  </p>
+</div>
 
-**Compresor y descompresor de archivos multiplataforma en Rust**, desarrollado por **buenhijoGames**.
+---
 
-![Icono oficial de bhG](assets/icono_bhg.png)
+## Core Pillars
 
-## Pilares principales
+- **Beauty & Ergonomics:** 100% native Rust desktop GUI built with **Iced** (GPU-accelerated), featuring a sleek graphite + cyan/emerald dark theme and porcelain light theme toggle, drag & drop, selective extraction, and live telemetry (`MiB/s`, `ETA`).
+- **Extreme Speed:** Parallel multi-threaded compression and decompression (**Zstandard + Rayon**), automatic *fast-probe* skipping incompressible blocks, $O(1)$ RAM streaming extraction/verification, and $O(1)$ random-access file extraction.
+- **Robustness & Security:** `#![forbid(unsafe_code)]` across the entire workspace, strict **Zip Slip** & **Zip Bomb** protection, **BLAKE3** cryptographic integrity verification, and optional **Argon2id + XChaCha20-Poly1305** authenticated encryption (encrypting both data and filenames) with `zeroize`.
+- **Versatility:**
+  - **Custom high-performance `.bhg` format** with selectable profiles (`Rapido`, `Equilibrado`, `Ultra`) — see [docs/ESPECIFICACION_BHG.md](docs/ESPECIFICACION_BHG.md).
+  - **Standard formats:** `.zip`, `.tar.zst`, `.tar.gz`, `.tar.xz`, and `.7z`, with automatic magic-number format detection.
 
-- **Gran belleza:** Interfaz gráfica de escritorio 100% Rust nativo con **Iced** (aceleración GPU), tema oscuro grafito + cian/esmeralda y tema claro porcelana conmutables, arrastrar y soltar (*drag & drop*) y extracción selectiva.
-- **Velocidad extrema:** Compresión y descompresión paralela multihilo con **Zstandard + Rayon**, compresión adaptativa automática y acceso aleatorio en $O(1)$.
-- **Robustez y seguridad:** `unsafe_code = "forbid"`, protección estricta anti *Zip Slip* y anti *Zip Bomb*, verificación criptográfica **BLAKE3** y cifrado autenticado **Argon2id + XChaCha20-Poly1305** con ocultación de nombres de archivo y borrado seguro de claves (`zeroize`).
-- **Versatilidad:** Formato propio de alto rendimiento (`.bhg`, ver [docs/ESPECIFICACION_BHG.md](docs/ESPECIFICACION_BHG.md)) junto a formatos estándar (`.zip`, `.tar.zst`, `.tar.gz`, `.tar.xz`, `.7z`) con detección automática por números mágicos.
+---
 
-## Uso rápido
+## Quick Start
 
-### Interfaz gráfica (`bhg-gui`)
+### Desktop GUI (`bhg-gui`)
 ```powershell
 cargo run --release -p bhg_gui
 ```
 
-### Línea de comandos (`bhg`)
+### Command-Line Interface (`bhg`)
 ```powershell
-# Comprimir con el formato propio .bhg (perfiles: rapido, equilibrado, ultra)
-bhg comprimir mi_carpeta -o respaldo.bhg --perfil equilibrado
+# Compress files or folders into .bhg (profiles: rapido, equilibrado, ultra)
+bhg comprimir my_folder -o backup.bhg --perfil equilibrado
 
-# Comprimir con cifrado autenticado Argon2id + XChaCha20-Poly1305
-bhg comprimir secretos/ -o boveda.bhg -c "mi-contraseña"
+# Compress with Argon2id + XChaCha20-Poly1305 authenticated encryption
+bhg comprimir secrets/ -o vault.bhg -c "my-password"
 
-# Listar, analizar y verificar integridad (detección automática por firma mágica)
-bhg listar respaldo.bhg
-bhg info respaldo.bhg
-bhg probar respaldo.bhg
+# List contents, inspect info, or verify integrity (magic-number auto-detection)
+bhg listar backup.bhg
+bhg info backup.bhg
+bhg probar backup.bhg
 
-# Extraer todo o extraer solo archivos concretos (acceso aleatorio)
-bhg extraer respaldo.bhg -d salida/
-bhg extraer respaldo.bhg -d salida/ --solo mi_carpeta/documento.txt
+# Extract all or selectively extract a single file/folder in O(1)
+bhg extraer backup.bhg -d output/
+bhg extraer backup.bhg -d output/ --solo my_folder/document.txt
 
-# Generar autocompletado para PowerShell, Bash, Zsh o Fish
+# Generate shell completions (PowerShell, Bash, Zsh, Fish)
 bhg autocompletado powershell
 
-# Consultar licencias y avisos de terceros
+# View license & third-party notices
 bhg licencia
 ```
 
-## Estructura del workspace
+---
+
+## Workspace Structure
 
 ```text
-Compresor_archivos/
-├── Cargo.toml                  # Workspace raíz (edition 2024, unsafe_code = "forbid")
-├── GEMINI.md                   # Reglas y convenciones del proyecto
-├── TODO.md                     # Hoja de ruta por fases y ramas
-├── LICENSE-MIT                 # Licencia MIT
-├── LICENSE-APACHE              # Licencia Apache 2.0
-├── AVISOS_TERCEROS.md          # Avisos legales de dependencias (incluyendo Iced)
-├── assets/                     # Icono oficial PNG, ICO multi-resolución y RGBA
-├── docs/                       # Especificación binaria de .bhg v1.0
-├── empaquetado/                # Scripts de distribución y menú contextual opcional
+bhG/
+├── Cargo.toml                  # Root workspace (Rust edition 2024, unsafe_code = "forbid")
+├── GEMINI.md                   # Project guidelines & conventions
+├── TODO.md                     # Roadmap by phase & branch
+├── LICENSE-MIT                 # MIT License
+├── LICENSE-APACHE              # Apache License 2.0
+├── AVISOS_TERCEROS.md          # Third-party copyright & license notices (including Iced)
+├── assets/                     # Official PNG, multi-res ICO, and RGBA icons
+├── docs/                       # .bhg v1.0 binary specification & architecture docs
+├── empaquetado/                # Cross-platform packaging scripts & optional context-menu helpers
 └── crates/
-    ├── bhg_nucleo/             # Motor común (formatos, cifrado, seguridad, benchmarks)
-    ├── bhg_cli/                # Binario CLI (`bhg`)
-    └── bhg_gui/                # Aplicación gráfica nativa en Iced (`bhg-gui`)
+    ├── bhg_nucleo/             # Core engine (formats, encryption, security, benchmarks)
+    ├── bhg_cli/                # CLI binary (`bhg`)
+    └── bhg_gui/                # Native Iced GPU desktop app (`bhg-gui`)
 ```
 
-## Licencias
+---
 
-Distribuido bajo licencia dual **`MIT OR Apache-2.0`** ([LICENSE-MIT](LICENSE-MIT) / [LICENSE-APACHE](LICENSE-APACHE)).  
-Los avisos de copyright y licencias de terceros (incluyendo **Iced**) están disponibles en [AVISOS_TERCEROS.md](AVISOS_TERCEROS.md), mediante `bhg licencia` y en la sección **Acerca de y Licencias** de la aplicación gráfica.
+## Building from Source
+
+```powershell
+# Run all unit & integration tests
+cargo test --workspace
+
+# Run clippy with strict warnings
+cargo clippy --workspace --all-targets -- -D warnings
+
+# Build optimized release binaries
+cargo build --release --workspace
+```
+
+---
+
+## License
+
+Dual-licensed under **`MIT OR Apache-2.0`** ([LICENSE-MIT](LICENSE-MIT) / [LICENSE-APACHE](LICENSE-APACHE)).  
+Third-party copyright and license notices (including **Iced**) are available in [AVISOS_TERCEROS.md](AVISOS_TERCEROS.md), via `bhg licencia`, and inside the **Acerca de y Licencias** view of the GUI.
