@@ -96,7 +96,7 @@ For signed Windows releases, free code signing is provided by [SignPath.io](http
 
 - **Build & Provenance:** Official release binaries (`bhg.exe`, `bhg-gui.exe`, and `bhG-Setup-*.exe`) are compiled exclusively from tagged commits on `main` using GitHub-hosted runners via [`.github/workflows/release.yml`](.github/workflows/release.yml).
 - **Roles & Approval:** Source changes, reviews, and release signing approvals are managed by the project maintainer (**buenhijoGames**).
-- **Privacy & Integrity:** This software does not transmit personal data, bundle third-party installers, or include any closed-source components.
+- **Privacy & Integrity:** This software does not transmit personal data, bundle third-party installers, or include any closed-source components. See our [Privacy Policy](PRIVACY.md).
 
 ---
 
