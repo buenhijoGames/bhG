@@ -17,4 +17,5 @@ getrandom = { workspace = true }
 rayon = { workspace = true }
 walkdir = { workspace = true }
 zeroize = { workspace = true }
+zip = { workspace = true }
 zstd = { workspace = true }
