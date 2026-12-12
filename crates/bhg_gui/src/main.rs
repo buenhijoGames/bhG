@@ -267,13 +267,26 @@ impl AplicacionBhg {
 
                 let ext = self.formato_salida.extension();
                 let nombre_sugerido = format!("paquete.{ext}");
-                let Some(destino) = rfd::FileDialog::new()
+                let Some(mut destino) = rfd::FileDialog::new()
                     .set_title("Guardar archivo comprimido")
                     .set_file_name(&nombre_sugerido)
+                    .add_filter(format!("Archivo .{ext}"), &[ext])
                     .save_file()
                 else {
                     return Task::none();
                 };
+
+                // Si el usuario no escribió extensión, añadir automáticamente la del formato elegido.
+                let nombre_actual = destino
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                if !nombre_actual.ends_with(&format!(".{ext}")) {
+                    let mut nueva_ruta = destino.as_os_str().to_os_string();
+                    nueva_ruta.push(format!(".{ext}"));
+                    destino = PathBuf::from(nueva_ruta);
+                }
 
                 let origenes = self.origenes.clone();
                 let formato = self.formato_salida;
@@ -705,12 +718,12 @@ impl AplicacionBhg {
                 .style(estilo_zona_suave(self.modo_tema));
                 col = col.push(fila);
             }
-            scrollable(col).height(175).into()
+            scrollable(col).height(130).into()
         };
 
-        let tarjeta_origenes = container(column![acciones_origen, lista_origenes].spacing(12))
+        let tarjeta_origenes = container(column![acciones_origen, lista_origenes].spacing(10))
             .width(Length::Fill)
-            .padding(18)
+            .padding(16)
             .style(estilo_tarjeta(self.modo_tema));
 
         // Selector de formatos
@@ -780,23 +793,26 @@ impl AplicacionBhg {
             column![
                 text("Formato de salida").size(13).color(p.texto_suave),
                 fila_formatos,
-                Space::new().height(4),
                 text("Perfil de compresión").size(13).color(p.texto_suave),
                 fila_perfiles,
-                Space::new().height(4),
                 bloque_clave,
-                Space::new().height(8),
+                Space::new().height(4),
                 row![Space::new().width(Length::Fill), boton_comprimir],
             ]
-            .spacing(10),
+            .spacing(9),
         )
         .width(Length::Fill)
-        .padding(18)
+        .padding(16)
         .style(estilo_tarjeta(self.modo_tema));
 
-        column![titulo, tarjeta_origenes, tarjeta_opciones]
-            .spacing(16)
-            .into()
+        scrollable(
+            column![titulo, tarjeta_origenes, tarjeta_opciones]
+                .spacing(14)
+                .width(Length::Fill),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
     }
 
     /// Renderiza la pantalla de exploración, verificación y extracción selectiva.
@@ -1122,7 +1138,8 @@ fn main() -> iced::Result {
     .theme(AplicacionBhg::tema)
     .subscription(AplicacionBhg::suscripcion)
     .window(window::Settings {
-        size: iced::Size::new(1060.0, 720.0),
+        size: iced::Size::new(1080.0, 760.0),
+        min_size: Some(iced::Size::new(820.0, 600.0)),
         icon: icono_ventana,
         ..window::Settings::default()
     })
