@@ -136,12 +136,15 @@ cargo run --release -p bhg_nucleo --example benchmark_formatos
 
 ---
 
-## Política de firma de código (*Code Signing Policy*)
+## Política de firma y verificación (*Code Signing Policy*)
 
-Para los lanzamientos firmados de Windows, la firma de código gratuita es proporcionada por [SignPath.io](https://signpath.io/), utilizando un certificado de [SignPath Foundation](https://signpath.org/).
-
-- **Compilación y procedencia:** Los binarios oficiales de lanzamiento (`bhg.exe`, `bhg-gui.exe` y `bhG-Setup-*.exe`) se compilan exclusivamente a partir de *tags* en `main` mediante *runners* alojados en GitHub a través de [`.github/workflows/release.yml`](.github/workflows/release.yml).
-- **Roles y aprobación:** Los cambios de código, revisiones y aprobaciones de firma de lanzamientos son gestionados por el mantenedor del proyecto (**buenhijoGames**).
+- **Estado actual de la firma:** Los binarios de lanzamiento para Windows (`bhg.exe`, `bhg-gui.exe` y `bhG-Setup-*.exe`) **aún no llevan firma digital Authenticode**, mientras el proyecto reúne la visibilidad pública necesaria para volver a solicitar firma gratuita de código abierto en [SignPath Foundation](https://signpath.org/) / [SignPath.io](https://signpath.io/). Por ello, Windows SmartScreen puede mostrar un aviso preventivo la primera vez: tras comprobar la suma de verificación, pulsa **Más información → Ejecutar de todas formas**, utiliza el paquete portable `.zip` o compila directamente desde el código fuente con `cargo`.
+- **Verificación por SHA-256:** A partir de la próxima versión, cada Release en GitHub incluye un archivo `SHA256SUMS.txt` para comprobar la integridad de tu descarga:
+  ```powershell
+  Get-FileHash .\bhG-Setup-0.1.0.exe -Algorithm SHA256
+  ```
+- **Compilación y procedencia:** Los binarios oficiales de lanzamiento se compilan exclusivamente a partir de *tags* en `main` mediante *runners* alojados en GitHub a través de [`.github/workflows/release.yml`](.github/workflows/release.yml).
+- **Roles y aprobación:** Los cambios de código, revisiones y lanzamientos son gestionados por el mantenedor del proyecto (**buenhijoGames**).
 - **Privacidad e integridad:** Este software no transmite datos personales, no incluye instaladores de terceros ni contiene componentes de código cerrado. Consulta nuestra [Política de privacidad](PRIVACY.md).
 
 ---
