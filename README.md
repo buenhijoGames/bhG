@@ -93,6 +93,28 @@ cargo build --release --workspace
 
 ---
 
+## Benchmarks
+
+Measured on a mixed corpus (**14.66 MiB** of text + JSONL + binary data) on Windows (`Intel Core i7-10870H @ 2.20GHz`, 16 threads) running `--release`:
+
+| Format / Profile | Output Size | Savings | Compress (MiB/s) | Extract (MiB/s) |
+| :--- | ---: | ---: | ---: | ---: |
+| `.bhg (Rapido)` *(cold first run)* | 2.28 MiB | 84.5% | 51.8 | 587.7 |
+| `.bhg (Equilibrado)` | 2.95 MiB | 79.9% | **260.7** | 627.2 |
+| `.bhg (Ultra)` | 2.20 MiB | 85.0% | 3.9 | 537.4 |
+| `.bhg (Encrypted Eq.)` | 2.95 MiB | 79.9% | 89.8 | 103.0 |
+| `.tar.zst (Equilibrado)` | 2.34 MiB | 84.0% | 211.7 | 643.9 |
+| `.zip (Equilibrado)` | 2.50 MiB | 82.9% | 113.1 | 379.1 |
+| `.tar.gz (Equilibrado)` | 2.50 MiB | 83.0% | 95.3 | **674.9** |
+| `.7z (Standard)` | 2.16 MiB | **85.3%** | 3.8 | 198.0 |
+
+Reproduce locally:
+```powershell
+cargo run --release -p bhg_nucleo --example benchmark_formatos
+```
+
+---
+
 ## Code Signing Policy
 
 For signed Windows releases, free code signing is provided by [SignPath.io](https://signpath.io/), using a certificate by [SignPath Foundation](https://signpath.org/).
