@@ -73,6 +73,10 @@ bhg completions powershell
 bhg license
 ```
 
+<p align="center">
+  <img src="assets/captura_cli.png" alt="bhG CLI compression, info, verify and list output" width="660" />
+</p>
+
 ---
 
 ## Workspace Structure

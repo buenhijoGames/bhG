@@ -73,6 +73,10 @@ bhg autocompletado powershell
 bhg licencia
 ```
 
+<p align="center">
+  <img src="assets/captura_cli.png" alt="Salida de bhg CLI al comprimir, inspeccionar, verificar y listar" width="660" />
+</p>
+
 ---
 
 ## Estructura del workspace
