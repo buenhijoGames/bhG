@@ -90,7 +90,7 @@ pub fn perfil_desde_u8(valor: u8) -> ResultadoBhg<PerfilCompresion> {
 #[must_use]
 pub const fn tamano_bloque_para_perfil(perfil: PerfilCompresion) -> u32 {
     match perfil {
-        PerfilCompresion::Rapido | PerfilCompresion::Equilibrado => 4 * 1024 * 1024, // 4 MiB
+        PerfilCompresion::Rapido | PerfilCompresion::Equilibrado => 2 * 1024 * 1024, // 2 MiB
         PerfilCompresion::Ultra => 8 * 1024 * 1024,                                  // 8 MiB
     }
 }
