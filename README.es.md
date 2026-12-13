@@ -29,20 +29,24 @@ cargo run --release -p bhg_gui
 ```
 
 ### Línea de comandos (`bhg`)
+
+Todos los subcomandos y opciones admiten **español** (`comprimir`, `extraer`, `listar`, `probar`), **atajos rápidos** (`c`, `x`, `l`, `t`, `i`, `lic`, `comp`) e **inglés** (`compress`, `extract`, `list`, `test`):
+
 ```powershell
 # Comprimir con el formato propio .bhg (perfiles: rapido, equilibrado, ultra)
 bhg comprimir mi_carpeta -o respaldo.bhg --perfil equilibrado
+bhg c mi_carpeta -o respaldo.bhg -p rapido
 
 # Comprimir con cifrado autenticado Argon2id + XChaCha20-Poly1305
-bhg comprimir secretos/ -o boveda.bhg -c "mi-contraseña"
+bhg c secretos/ -o boveda.bhg -c "mi-contraseña"
 
-# Listar, analizar y verificar integridad (detección automática por firma mágica)
-bhg listar respaldo.bhg
-bhg info respaldo.bhg
-bhg probar respaldo.bhg
+# Listar (l), analizar (i) y verificar integridad (t) con autodetección por firma mágica
+bhg l respaldo.bhg
+bhg i respaldo.bhg
+bhg t respaldo.bhg
 
-# Extraer todo o extraer solo archivos/carpetas concretas (acceso aleatorio O(1))
-bhg extraer respaldo.bhg -d salida/
+# Extraer todo (x) o extraer solo archivos/carpetas concretas en O(1)
+bhg x respaldo.bhg -d salida/
 bhg extraer respaldo.bhg -d salida/ --solo mi_carpeta/documento.txt
 
 # Generar autocompletado para PowerShell, Bash, Zsh o Fish
