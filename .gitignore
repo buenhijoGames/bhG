@@ -28,7 +28,6 @@ desktop.ini
 *.tar.*
 
 # Notas internas y configuración local de asistente (no publicar en GitHub)
-.agents/
 GEMINI.md
 TODO.md
 docs/ESTUDIO_PROFUNDO_MEJORAS.md
