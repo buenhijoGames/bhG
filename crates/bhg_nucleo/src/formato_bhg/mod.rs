@@ -203,13 +203,83 @@ impl Archivador for FormatoBhg {
         });
 
         let destino_canonico = resolver_destino_canonico(destino);
-        let elementos = escanear_origenes(
+        let mut elementos = escanear_origenes(
             origenes,
             destino_canonico.as_deref(),
             opciones.preservar_metadatos,
             &mut notificador,
             cancelacion,
         )?;
+        // Ordenación sólida inteligente:
+        // 1) Directorios y enlaces simbólicos primero (ordenados por ruta).
+        // 2) Archivos compresibles agrupados por extensión (minúsculas) y tamaño creciente,
+        //    para maximizar la compresión sólida y las rachas paralelas de archivos pequeños.
+        // 3) Archivos con extensiones típicamente ya comprimidas/binarias al final, evitando
+        //    que contaminen bloques sólidos de texto y facilitando que la sonda los omita.
+        let es_ext_incompresible = |ext: &str| -> u8 {
+            u8::from(matches!(
+                ext,
+                "jpg"
+                    | "jpeg"
+                    | "png"
+                    | "webp"
+                    | "avif"
+                    | "heic"
+                    | "gif"
+                    | "mp4"
+                    | "mov"
+                    | "mkv"
+                    | "avi"
+                    | "webm"
+                    | "mp3"
+                    | "aac"
+                    | "ogg"
+                    | "flac"
+                    | "opus"
+                    | "zip"
+                    | "7z"
+                    | "rar"
+                    | "gz"
+                    | "tgz"
+                    | "zst"
+                    | "tzst"
+                    | "xz"
+                    | "txz"
+                    | "bz2"
+                    | "bhg"
+                    | "pdf"
+                    | "woff2"
+                    | "bin"
+            ))
+        };
+        elementos.sort_by(|a, b| {
+            let grupo = |t: TipoEntrada| match t {
+                TipoEntrada::Directorio => 0_u8,
+                TipoEntrada::EnlaceSimbolico => 1_u8,
+                TipoEntrada::Archivo => 2_u8,
+            };
+            grupo(a.tipo).cmp(&grupo(b.tipo)).then_with(|| {
+                if a.tipo == TipoEntrada::Archivo {
+                    let ext_a = Path::new(&a.ruta_logica)
+                        .extension()
+                        .and_then(|s| s.to_str())
+                        .map(str::to_ascii_lowercase)
+                        .unwrap_or_default();
+                    let ext_b = Path::new(&b.ruta_logica)
+                        .extension()
+                        .and_then(|s| s.to_str())
+                        .map(str::to_ascii_lowercase)
+                        .unwrap_or_default();
+                    es_ext_incompresible(&ext_a)
+                        .cmp(&es_ext_incompresible(&ext_b))
+                        .then_with(|| ext_a.cmp(&ext_b))
+                        .then_with(|| a.tamano.cmp(&b.tamano))
+                        .then_with(|| a.ruta_logica.cmp(&b.ruta_logica))
+                } else {
+                    a.ruta_logica.cmp(&b.ruta_logica)
+                }
+            })
+        });
         let bytes_totales: u64 = elementos.iter().map(|e| e.tamano).sum();
         let archivos_totales = u64::try_from(elementos.len()).unwrap_or(u64::MAX);
 
