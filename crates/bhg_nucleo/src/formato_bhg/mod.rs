@@ -48,6 +48,12 @@ use crate::utilidades::{
 /// equilibrar velocidad máxima con un consumo constante de ~32–64 MiB de RAM.
 const BLOQUES_POR_LOTE_PARALELO: usize = 8;
 
+/// Tamaño máximo (64 KiB) para leer archivos pequeños en lotes paralelos durante la compresión.
+const UMBRAL_ARCHIVO_PEQUENO_PARALELO: u64 = 64 * 1024;
+
+/// Número máximo de archivos pequeños leídos simultáneamente en paralelo (<= 4 MiB de RAM).
+const LOTE_ARCHIVOS_PEQUENOS: usize = 64;
+
 /// Tamaño mínimo de bloque (256 KiB) a partir del cual se aplica la sonda rápida
 /// de incompresibilidad en perfiles `Equilibrado` y `Ultra`.
 const UMBRAL_SONDA_INCOMPRESIBLE: usize = 256 * 1024;
@@ -264,21 +270,135 @@ impl Archivador for FormatoBhg {
         let mut archivos_procesados: u64 = 0;
         let mut buffer_lectura = vec![0u8; 1024 * 1024];
 
-        for elem in elementos {
+        let mut idx_elem = 0;
+        while idx_elem < elementos.len() {
             if cancelacion.esta_cancelado() {
                 return Err(ErrorBhg::OperacionCancelada);
             }
 
+            // Ruta rápida: leer y calcular BLAKE3 en paralelo para rachas de archivos pequeños (<= 64 KiB).
+            if elementos[idx_elem].tipo == TipoEntrada::Archivo
+                && elementos[idx_elem].tamano > 0
+                && elementos[idx_elem].tamano <= UMBRAL_ARCHIVO_PEQUENO_PARALELO
+            {
+                let mut fin_lote = idx_elem + 1;
+                while fin_lote < elementos.len()
+                    && (fin_lote - idx_elem) < LOTE_ARCHIVOS_PEQUENOS
+                    && elementos[fin_lote].tipo == TipoEntrada::Archivo
+                    && elementos[fin_lote].tamano > 0
+                    && elementos[fin_lote].tamano <= UMBRAL_ARCHIVO_PEQUENO_PARALELO
+                {
+                    fin_lote += 1;
+                }
+
+                if fin_lote - idx_elem >= 2 {
+                    let lote_elems = &elementos[idx_elem..fin_lote];
+                    let leer_lote = || -> ResultadoBhg<Vec<(Vec<u8>, [u8; 32])>> {
+                        lote_elems
+                            .par_iter()
+                            .map(|e| {
+                                let datos = fs::read(&e.ruta_disco)?;
+                                let hash = *blake3::hash(&datos).as_bytes();
+                                Ok((datos, hash))
+                            })
+                            .collect()
+                    };
+
+                    let leidos_paralelo = if let Some(ref pool) = pool_hilos {
+                        pool.install(leer_lote)?
+                    } else {
+                        leer_lote()?
+                    };
+
+                    for (elem, (datos, hash_archivo)) in lote_elems.iter().zip(leidos_paralelo) {
+                        let tamano_leido_archivo = u64::try_from(datos.len()).unwrap_or(0);
+                        let mut segmentos: Vec<SegmentoBloque> = Vec::new();
+                        let mut pendiente = datos.as_slice();
+
+                        while !pendiente.is_empty() {
+                            let espacio_libre =
+                                tamano_bloque_usize.saturating_sub(bloque_actual.len());
+                            let a_copiar = pendiente.len().min(espacio_libre);
+
+                            let desplazamiento_en_bloque =
+                                u32::try_from(bloque_actual.len()).unwrap_or(0);
+                            let longitud = u32::try_from(a_copiar).unwrap_or(0);
+
+                            bloque_actual.extend_from_slice(&pendiente[..a_copiar]);
+                            anadir_o_fusionar_segmento(
+                                &mut segmentos,
+                                siguiente_id_bloque,
+                                desplazamiento_en_bloque,
+                                longitud,
+                            );
+
+                            pendiente = &pendiente[a_copiar..];
+
+                            if bloque_actual.len() >= tamano_bloque_usize {
+                                let bloque_lleno = std::mem::replace(
+                                    &mut bloque_actual,
+                                    Vec::with_capacity(tamano_bloque_usize),
+                                );
+                                lote_bloques.push(BloquePendiente {
+                                    id_bloque: siguiente_id_bloque,
+                                    datos: bloque_lleno,
+                                });
+                                siguiente_id_bloque += 1;
+
+                                if lote_bloques.len() >= BLOQUES_POR_LOTE_PARALELO {
+                                    volcar_lote_bloques(
+                                        &mut lote_bloques,
+                                        nivel_zstd,
+                                        pool_hilos.as_ref(),
+                                        &cabecera_bytes,
+                                        clave_ref,
+                                        &mut escritor,
+                                        &mut desplazamiento_actual,
+                                        &mut tabla_bloques,
+                                    )?;
+                                }
+                            }
+                        }
+
+                        bytes_procesados = bytes_procesados.saturating_add(tamano_leido_archivo);
+                        archivos_procesados += 1;
+                        entradas_indice.push(EntradaIndice {
+                            ruta: elem.ruta_logica.clone(),
+                            tipo: TipoEntrada::Archivo,
+                            tamano_original: tamano_leido_archivo,
+                            permisos_unix: elem.permisos_unix,
+                            modificado_unix_seg: elem.modificado_unix_seg,
+                            hash_blake3_archivo: hash_archivo,
+                            objetivo_enlace: String::new(),
+                            segmentos,
+                        });
+
+                        notificador.actualizar_si_toca(&ProgresoOperacion {
+                            etapa: EtapaOperacion::Comprimiendo,
+                            bytes_procesados,
+                            bytes_totales: Some(bytes_totales),
+                            archivos_procesados,
+                            archivos_totales: Some(archivos_totales),
+                            archivo_actual: Some(elem.ruta_logica.clone()),
+                        });
+                    }
+
+                    idx_elem = fin_lote;
+                    continue;
+                }
+            }
+
+            let elem = &elementos[idx_elem];
             match elem.tipo {
                 TipoEntrada::Directorio | TipoEntrada::EnlaceSimbolico => {
                     entradas_indice.push(EntradaIndice {
-                        ruta: elem.ruta_logica,
+                        ruta: elem.ruta_logica.clone(),
                         tipo: elem.tipo,
                         tamano_original: 0,
                         permisos_unix: elem.permisos_unix,
                         modificado_unix_seg: elem.modificado_unix_seg,
                         hash_blake3_archivo: [0u8; 32],
-                        objetivo_enlace: elem.objetivo_enlace,
+                        objetivo_enlace: elem.objetivo_enlace.clone(),
                         segmentos: Vec::new(),
                     });
                 }
@@ -378,6 +498,7 @@ impl Archivador for FormatoBhg {
             }
 
             archivos_procesados += 1;
+            idx_elem += 1;
         }
 
         // Volcar el último bloque parcial si contiene datos.
@@ -748,6 +869,7 @@ impl Extractor for FormatoBhg {
         // 2. Extraer bloques en streaming por lotes paralelos (~32 MiB de RAM constante).
         let ids_vec: Vec<u64> = plan_bloques.keys().copied().collect();
         let mut archivos_activos: HashMap<usize, ArchivoEnExtraccion> = HashMap::new();
+        let mut directorios_creados: HashSet<PathBuf> = HashSet::new();
         let mut bytes_comprimidos_totales: u64 = 0;
 
         for lote_ids in ids_vec.chunks(BLOQUES_POR_LOTE_PARALELO) {
@@ -789,7 +911,100 @@ impl Extractor for FormatoBhg {
 
             for (id_bloque, datos_bloque) in lista_descomprimida {
                 if let Some(tareas) = plan_bloques.remove(&id_bloque) {
+                    let mut tareas_un_segmento: Vec<(PathBuf, &[u8], [u8; 32], &str)> = Vec::new();
+                    let mut tareas_multi: Vec<TareaSegmento> = Vec::new();
+
                     for tarea in tareas {
+                        let entrada = seleccionadas[tarea.idx_entrada];
+                        if entrada.segmentos.len() == 1 {
+                            let trozo =
+                                extraer_slice_segmento(&datos_bloque, tarea.seg, &entrada.ruta)?;
+                            controlador_limites.iniciar_entrada();
+                            if let Err(e) = controlador_limites
+                                .registrar_extraidos(u64::from(tarea.seg.longitud))
+                            {
+                                limpiar_archivos_activos(&mut archivos_activos);
+                                return Err(e);
+                            }
+                            let ruta_dest = rutas_destino_validas
+                                .remove(&tarea.idx_entrada)
+                                .ok_or_else(|| {
+                                    ErrorBhg::ArchivoCorrupto(
+                                        "ruta destino faltante en extracción streaming".to_owned(),
+                                    )
+                                })?;
+                            if let Some(padre) = ruta_dest.parent()
+                                && !padre.as_os_str().is_empty()
+                                && directorios_creados.insert(padre.to_path_buf())
+                            {
+                                fs::create_dir_all(padre)?;
+                            }
+                            tareas_un_segmento.push((
+                                ruta_dest,
+                                trozo,
+                                entrada.hash_blake3_archivo,
+                                entrada.ruta.as_str(),
+                            ));
+                        } else {
+                            tareas_multi.push(tarea);
+                        }
+                    }
+
+                    // Ruta rápida para archivos contenidos en un solo bloque: verifica BLAKE3
+                    // en memoria y escribe en disco sin BufWriter de 512 KiB (en paralelo si hay >= 2).
+                    if !tareas_un_segmento.is_empty() {
+                        let bytes_lote_directo: u64 = tareas_un_segmento
+                            .iter()
+                            .map(|(_, trozo, _, _)| u64::try_from(trozo.len()).unwrap_or(0))
+                            .sum();
+                        let cantidad_directa = u64::try_from(tareas_un_segmento.len()).unwrap_or(0);
+                        let ultima_ruta = tareas_un_segmento
+                            .last()
+                            .map(|(_, _, _, r)| (*r).to_owned());
+
+                        let escribir_uno = |(ruta_dest, trozo, hash_esperado, ruta_logica): &(
+                            PathBuf,
+                            &[u8],
+                            [u8; 32],
+                            &str,
+                        )|
+                         -> ResultadoBhg<()> {
+                            let hash_calculado = *blake3::hash(trozo).as_bytes();
+                            if hash_calculado != *hash_esperado {
+                                return Err(ErrorBhg::IntegridadInvalida {
+                                    entrada: (*ruta_logica).to_owned(),
+                                    detalle: "la huella BLAKE3 del archivo extraído no coincide"
+                                        .to_owned(),
+                                });
+                            }
+                            fs::write(ruta_dest, trozo)?;
+                            Ok(())
+                        };
+
+                        let resultado_directo: ResultadoBhg<()> = if tareas_un_segmento.len() >= 2 {
+                            tareas_un_segmento.par_iter().try_for_each(escribir_uno)
+                        } else {
+                            tareas_un_segmento.iter().try_for_each(escribir_uno)
+                        };
+
+                        if let Err(e) = resultado_directo {
+                            limpiar_archivos_activos(&mut archivos_activos);
+                            return Err(e);
+                        }
+
+                        bytes_extraidos = bytes_extraidos.saturating_add(bytes_lote_directo);
+                        entradas_procesadas = entradas_procesadas.saturating_add(cantidad_directa);
+                        notificador.actualizar_si_toca(&ProgresoOperacion {
+                            etapa: EtapaOperacion::Extrayendo,
+                            bytes_procesados: bytes_extraidos,
+                            bytes_totales: Some(bytes_totales),
+                            archivos_procesados: entradas_procesadas,
+                            archivos_totales: Some(archivos_totales),
+                            archivo_actual: ultima_ruta,
+                        });
+                    }
+
+                    for tarea in tareas_multi {
                         let entrada = seleccionadas[tarea.idx_entrada];
                         let trozo =
                             extraer_slice_segmento(&datos_bloque, tarea.seg, &entrada.ruta)?;
@@ -815,7 +1030,10 @@ impl Extractor for FormatoBhg {
                                                 .to_owned(),
                                         )
                                     })?;
-                                if let Some(padre) = ruta_dest.parent() {
+                                if let Some(padre) = ruta_dest.parent()
+                                    && !padre.as_os_str().is_empty()
+                                    && directorios_creados.insert(padre.to_path_buf())
+                                {
                                     fs::create_dir_all(padre)?;
                                 }
                                 let f = File::create(&ruta_dest)?;
