@@ -10,6 +10,23 @@
 
 ---
 
+## Capturas de pantalla
+
+<table>
+  <tr>
+    <td align="center">
+      <strong>Tema oscuro grafito</strong> (compresión en vivo de 32.73 GiB a 620 MiB/s)<br />
+      <img src="assets/captura_oscura.png" alt="Interfaz gráfica bhG en tema oscuro" width="100%" />
+    </td>
+    <td align="center">
+      <strong>Tema claro porcelana</strong> (compresión completada con ahorro del 34.9 %)<br />
+      <img src="assets/captura_clara.png" alt="Interfaz gráfica bhG en tema claro" width="100%" />
+    </td>
+  </tr>
+</table>
+
+---
+
 ## Pilares principales
 
 - **Gran belleza:** Interfaz gráfica de escritorio 100% Rust nativo con **Iced** (aceleración GPU), tema oscuro grafito + cian/esmeralda y tema claro porcelana conmutables, arrastrar y soltar (*drag & drop*), extracción selectiva y telemetría en vivo (`MiB/s`, `ETA`).

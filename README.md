@@ -10,6 +10,23 @@
 
 ---
 
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center">
+      <strong>Graphite Dark Theme</strong> (live 32.73 GiB compression at 620 MiB/s)<br />
+      <img src="assets/captura_oscura.png" alt="bhG GUI Dark Theme" width="100%" />
+    </td>
+    <td align="center">
+      <strong>Porcelain Light Theme</strong> (multi-file compression completed)<br />
+      <img src="assets/captura_clara.png" alt="bhG GUI Light Theme" width="100%" />
+    </td>
+  </tr>
+</table>
+
+---
+
 ## Core Pillars
 
 - **Beauty & Ergonomics:** 100% native Rust desktop GUI built with **Iced** (GPU-accelerated), featuring a sleek graphite + cyan/emerald dark theme and porcelain light theme toggle, drag & drop, selective extraction, and live telemetry (`MiB/s`, `ETA`).
