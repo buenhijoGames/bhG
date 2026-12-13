@@ -26,14 +26,17 @@ const AVISOS_TERCEROS: &str = include_str!("../../../AVISOS_TERCEROS.md");
 /// Instrucciones rápidas y ejemplos de uso mostrados en `bhg` y `bhg --help`.
 const INSTRUCCIONES_CLI: &str = "\
 EJEMPLOS DE USO:
-  bhg comprimir carpeta/ -o copia.bhg                Comprimir en formato propio .bhg (Equilibrado)
-  bhg comprimir a.txt b.pdf -o pack.zip -p ultra     Comprimir en .zip con perfil Ultra
+  bhg comprimir carpeta/ -o copia.bhg                Comprimir en formato propio .bhg (atajo: bhg c)
+  bhg c a.txt b.pdf -o pack.zip -p ultra             Comprimir en .zip usando el atajo corto 'c'
   bhg comprimir secretos/ -o boveda.bhg -c \"clave\"   Cifrar datos y nombres (Argon2id + XChaCha20)
-  bhg listar copia.bhg                               Ver el contenido sin extraer nada
-  bhg probar copia.bhg                               Verificar integridad BLAKE3 / CRC sin escribir
-  bhg extraer copia.bhg -d salida/                   Extraer todo (detección automática de formato)
-  bhg extraer copia.bhg -d salida/ --solo ruta.txt   Extraer solo un archivo concreto en O(1)
+  bhg listar copia.bhg                               Ver el contenido sin extraer (atajo: bhg l)
+  bhg probar copia.bhg                               Verificar integridad BLAKE3 / CRC (atajo: bhg t)
+  bhg extraer copia.bhg -d salida/                   Extraer todo autodetectando formato (atajo: bhg x)
+  bhg x copia.bhg -d salida/ --solo ruta.txt         Extraer solo un archivo concreto en O(1)
   bhg autocompletado powershell                      Generar autocompletado para PowerShell/Bash/Zsh/Fish
+
+ATAJOS CORTOS Y EQUIVALENCIAS EN INGLÉS:
+  c / compress, x / extract, l / list, t / test, i / info, lic / license, comp / completions
 
 FORMATOS SOPORTADOS:
   .bhg (propio de alto rendimiento), .zip, .tar.zst, .tar.gz, .tar.xz, .7z
@@ -61,10 +64,13 @@ struct Cli {
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum PerfilCli {
     /// Prioriza la velocidad máxima.
+    #[value(aliases = ["fast", "quick", "r"])]
     Rapido,
     /// Equilibrio óptimo entre velocidad y compresión (recomendado).
+    #[value(aliases = ["balanced", "normal", "default", "e"])]
     Equilibrado,
     /// Prioriza la máxima reducción de tamaño.
+    #[value(aliases = ["max", "best", "u"])]
     Ultra,
 }
 
@@ -86,13 +92,16 @@ enum FormatoCli {
     /// Formato estándar ZIP (`.zip`).
     Zip,
     /// Contenedor TAR comprimido con Gzip (`.tar.gz`).
+    #[value(aliases = ["targz", "tgz", "tar.gz"])]
     TarGz,
     /// Contenedor TAR comprimido con Zstandard (`.tar.zst`).
+    #[value(aliases = ["tarzst", "tzst", "tar.zst"])]
     TarZst,
     /// Contenedor TAR comprimido con XZ/LZMA2 (`.tar.xz`).
+    #[value(aliases = ["tarxz", "txz", "tar.xz"])]
     TarXz,
     /// Formato estándar 7-Zip (`.7z`).
-    #[value(name = "7z")]
+    #[value(name = "7z", alias = "sevenz")]
     SieteZ,
 }
 
@@ -113,10 +122,13 @@ impl From<FormatoCli> for FormatoArchivo {
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum SobrescrituraCli {
     /// Detiene la extracción si el archivo ya existe (por defecto).
+    #[value(aliases = ["abort", "fail"])]
     Error,
     /// Sobrescribe archivos existentes.
+    #[value(aliases = ["overwrite", "replace", "always"])]
     Sobrescribir,
     /// Conserva archivos existentes y omite los duplicados.
+    #[value(aliases = ["skip", "keep", "ignore"])]
     Omitir,
 }
 
@@ -134,6 +146,7 @@ impl From<SobrescrituraCli> for PoliticaSobrescritura {
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum InterpreteCli {
     /// Windows PowerShell / PowerShell 7+.
+    #[value(alias = "pwsh")]
     Powershell,
     /// GNU Bash.
     Bash,
@@ -159,7 +172,9 @@ impl From<InterpreteCli> for Shell {
 enum Comando {
     /// Comprime uno o más archivos o carpetas en un paquete.
     #[command(
-        after_help = "EJEMPLOS:\n  bhg comprimir docs/ -o docs.bhg\n  bhg comprimir foto.png notas.txt -o pack.zip -p rapido\n  bhg comprimir privado/ -o caja.bhg -c \"mi-contraseña\""
+        visible_alias = "c",
+        aliases = ["compress", "pack"],
+        after_help = "EJEMPLOS:\n  bhg comprimir docs/ -o docs.bhg\n  bhg c foto.png notas.txt -o pack.zip -p rapido\n  bhg comprimir privado/ -o caja.bhg -c \"mi-contraseña\""
     )]
     Comprimir {
         /// Rutas de archivos o directorios de origen.
@@ -167,85 +182,92 @@ enum Comando {
         origenes: Vec<PathBuf>,
 
         /// Ruta del archivo comprimido de salida (ej. `copia.bhg`, `datos.zip`).
-        #[arg(short = 'o', long = "salida")]
+        #[arg(short = 'o', long = "salida", alias = "output")]
         salida: PathBuf,
 
         /// Perfil de compresión a emplear.
-        #[arg(short = 'p', long = "perfil", value_enum, default_value_t = PerfilCli::Equilibrado)]
+        #[arg(short = 'p', long = "perfil", alias = "profile", value_enum, default_value_t = PerfilCli::Equilibrado)]
         perfil: PerfilCli,
 
         /// Fuerza el formato de salida en lugar de deducirlo por la extensión.
-        #[arg(short = 'f', long = "formato", value_enum)]
+        #[arg(short = 'f', long = "formato", alias = "format", value_enum)]
         formato: Option<FormatoCli>,
 
         /// Número de hilos a emplear (por defecto, todos los núcleos disponibles).
-        #[arg(short = 'j', long = "hilos")]
+        #[arg(short = 'j', long = "hilos", aliases = ["threads", "jobs"])]
         hilos: Option<usize>,
 
         /// Contraseña para cifrar el archivo (Argon2id + XChaCha20-Poly1305 en `.bhg`).
-        #[arg(short = 'c', long = "contrasena")]
+        #[arg(short = 'c', long = "contrasena", aliases = ["password", "pass", "contraseña"])]
         contrasena: Option<String>,
     },
 
     /// Extrae un archivo comprimido detectando su formato automáticamente.
     #[command(
-        after_help = "EJEMPLOS:\n  bhg extraer docs.bhg -d ./destino\n  bhg extraer respaldo.zip -d ./out -s sobrescribir\n  bhg extraer docs.bhg -d ./out --solo docs/leeme.md"
+        visible_alias = "x",
+        aliases = ["extract", "unpack", "e"],
+        after_help = "EJEMPLOS:\n  bhg extraer docs.bhg -d ./destino\n  bhg x respaldo.zip -d ./out -s sobrescribir\n  bhg x docs.bhg -d ./out --solo docs/leeme.md"
     )]
     Extraer {
         /// Ruta del archivo comprimido a extraer.
         archivo: PathBuf,
 
         /// Directorio de destino (por defecto, el directorio actual).
-        #[arg(short = 'd', long = "destino", default_value = ".")]
+        #[arg(short = 'd', long = "destino", aliases = ["dest", "destination", "output-dir", "out"], default_value = ".")]
         destino: PathBuf,
 
         /// Política al encontrar archivos que ya existen en el destino.
-        #[arg(short = 's', long = "sobrescribir", value_enum, default_value_t = SobrescrituraCli::Error)]
+        #[arg(short = 's', long = "sobrescribir", alias = "overwrite", value_enum, default_value_t = SobrescrituraCli::Error)]
         sobrescribir: SobrescrituraCli,
 
         /// Contraseña si el archivo está cifrado.
-        #[arg(short = 'c', long = "contrasena")]
+        #[arg(short = 'c', long = "contrasena", aliases = ["password", "pass", "contraseña"])]
         contrasena: Option<String>,
 
         /// Extrae únicamente las rutas internas indicadas (extracción selectiva).
-        #[arg(long = "solo")]
+        #[arg(long = "solo", aliases = ["only", "filter"])]
         solo: Vec<String>,
     },
 
     /// Lista el contenido de un archivo comprimido sin extraerlo.
+    #[command(visible_alias = "l", aliases = ["list", "ls"])]
     Listar {
         /// Ruta del archivo comprimido a inspeccionar.
         archivo: PathBuf,
 
         /// Contraseña si el índice del archivo está cifrado.
-        #[arg(short = 'c', long = "contrasena")]
+        #[arg(short = 'c', long = "contrasena", aliases = ["password", "pass", "contraseña"])]
         contrasena: Option<String>,
     },
 
     /// Verifica la integridad completa de un archivo sin escribir en disco.
+    #[command(visible_alias = "t", aliases = ["test", "verify", "check", "p"])]
     Probar {
         /// Ruta del archivo comprimido a verificar.
         archivo: PathBuf,
 
         /// Contraseña si el archivo está cifrado.
-        #[arg(short = 'c', long = "contrasena")]
+        #[arg(short = 'c', long = "contrasena", aliases = ["password", "pass", "contraseña"])]
         contrasena: Option<String>,
     },
 
     /// Muestra información resumida del archivo (formato, ahorro, entradas y cifrado).
+    #[command(visible_alias = "i", alias = "stat")]
     Info {
         /// Ruta del archivo comprimido a analizar.
         archivo: PathBuf,
 
         /// Contraseña si el índice del archivo está cifrado.
-        #[arg(short = 'c', long = "contrasena")]
+        #[arg(short = 'c', long = "contrasena", aliases = ["password", "pass", "contraseña"])]
         contrasena: Option<String>,
     },
 
     /// Muestra la licencia de bhG y los avisos legales de componentes de terceros.
+    #[command(visible_alias = "lic", aliases = ["license", "licenses", "licencias"])]
     Licencia,
 
     /// Genera el script de autocompletado para PowerShell, Bash, Zsh o Fish.
+    #[command(visible_alias = "comp", aliases = ["completions", "completion", "autocomplete"])]
     Autocompletado {
         /// Intérprete de comandos objetivo.
         #[arg(value_enum)]

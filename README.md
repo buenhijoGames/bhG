@@ -29,27 +29,31 @@ cargo run --release -p bhg_gui
 ```
 
 ### Command-Line Interface (`bhg`)
+
+All subcommands and flags support **short 1-letter aliases** (`c`, `x`, `l`, `t`, `i`), **English** (`compress`, `extract`, `list`, `test`), and **Spanish** (`comprimir`, `extraer`, `listar`, `probar`):
+
 ```powershell
-# Compress files or folders into .bhg (profiles: rapido, equilibrado, ultra)
-bhg comprimir my_folder -o backup.bhg --perfil equilibrado
+# Compress files or folders into .bhg (profiles: fast/rapido, balanced/equilibrado, ultra)
+bhg c my_folder -o backup.bhg -p balanced
+bhg compress my_folder --output backup.bhg --profile fast
 
 # Compress with Argon2id + XChaCha20-Poly1305 authenticated encryption
-bhg comprimir secrets/ -o vault.bhg -c "my-password"
+bhg c secrets/ -o vault.bhg --password "my-password"
 
 # List contents, inspect info, or verify integrity (magic-number auto-detection)
-bhg listar backup.bhg
-bhg info backup.bhg
-bhg probar backup.bhg
+bhg l backup.bhg
+bhg i backup.bhg
+bhg t backup.bhg
 
 # Extract all or selectively extract a single file/folder in O(1)
-bhg extraer backup.bhg -d output/
-bhg extraer backup.bhg -d output/ --solo my_folder/document.txt
+bhg x backup.bhg -d output/
+bhg extract backup.bhg --dest output/ --only my_folder/document.txt
 
 # Generate shell completions (PowerShell, Bash, Zsh, Fish)
-bhg autocompletado powershell
+bhg completions powershell
 
 # View license & third-party notices
-bhg licencia
+bhg license
 ```
 
 ---

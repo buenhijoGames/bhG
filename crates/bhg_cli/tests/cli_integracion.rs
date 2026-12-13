@@ -129,4 +129,149 @@ fn ayuda_cli_muestra_instrucciones_y_ejemplos_en_espanol() {
     assert!(stdout.contains("FORMATOS SOPORTADOS:"));
     assert!(stdout.contains("bhg comprimir"));
     assert!(stdout.contains("bhg extraer"));
+    assert!(stdout.contains("[alias: c]"));
+    assert!(stdout.contains("[alias: x]"));
+    assert!(stdout.contains("[alias: l]"));
+    assert!(stdout.contains("[alias: t]"));
+}
+
+#[test]
+fn flujo_completo_con_atajos_cortos_c_i_l_t_x_lic_comp() {
+    let base = dir_temp_cli("atajos_cortos");
+    let carpeta = base.join("datos");
+    fs::create_dir_all(&carpeta).expect("crear carpeta");
+    fs::write(carpeta.join("nota.txt"), "Contenido con atajos cortos").expect("escribir nota");
+
+    let paquete = base.join("corto.bhg");
+    let salida = base.join("out_corto");
+
+    // 1. bhg c
+    let out_c = ejecutar_bhg(&[
+        "c",
+        carpeta.to_str().expect("utf8"),
+        "-o",
+        paquete.to_str().expect("utf8"),
+        "-p",
+        "r",
+    ]);
+    assert!(
+        out_c.status.success(),
+        "falló 'bhg c': {}",
+        String::from_utf8_lossy(&out_c.stderr)
+    );
+
+    // 2. bhg i, bhg l, bhg t
+    assert!(
+        ejecutar_bhg(&["i", paquete.to_str().expect("utf8")])
+            .status
+            .success()
+    );
+    let out_l = ejecutar_bhg(&["l", paquete.to_str().expect("utf8")]);
+    assert!(out_l.status.success());
+    assert!(String::from_utf8_lossy(&out_l.stdout).contains("datos/nota.txt"));
+    assert!(
+        ejecutar_bhg(&["t", paquete.to_str().expect("utf8")])
+            .status
+            .success()
+    );
+
+    // 3. bhg x
+    let out_x = ejecutar_bhg(&[
+        "x",
+        paquete.to_str().expect("utf8"),
+        "-d",
+        salida.to_str().expect("utf8"),
+    ]);
+    assert!(
+        out_x.status.success(),
+        "falló 'bhg x': {}",
+        String::from_utf8_lossy(&out_x.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(salida.join("datos/nota.txt")).expect("leer nota"),
+        "Contenido con atajos cortos"
+    );
+
+    // 4. bhg lic y bhg comp pwsh
+    assert!(ejecutar_bhg(&["lic"]).status.success());
+    assert!(ejecutar_bhg(&["comp", "pwsh"]).status.success());
+
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn flujo_completo_con_alias_en_ingles_y_cifrado() {
+    let base = dir_temp_cli("alias_ingles");
+    let carpeta = base.join("english_dir");
+    fs::create_dir_all(&carpeta).expect("crear carpeta");
+    fs::write(carpeta.join("one.txt"), "First file").expect("escribir one");
+    fs::write(carpeta.join("two.txt"), "Second file").expect("escribir two");
+
+    let paquete = base.join("vault.bhg");
+    let salida = base.join("extracted");
+
+    // 1. bhg compress con flags y valores en inglés
+    let out_comp = ejecutar_bhg(&[
+        "compress",
+        carpeta.to_str().expect("utf8"),
+        "--output",
+        paquete.to_str().expect("utf8"),
+        "--profile",
+        "fast",
+        "--password",
+        "secret123",
+    ]);
+    assert!(
+        out_comp.status.success(),
+        "falló 'bhg compress': {}",
+        String::from_utf8_lossy(&out_comp.stderr)
+    );
+
+    // 2. bhg list y bhg test
+    let out_list = ejecutar_bhg(&[
+        "list",
+        paquete.to_str().expect("utf8"),
+        "--password",
+        "secret123",
+    ]);
+    assert!(out_list.status.success());
+    assert!(String::from_utf8_lossy(&out_list.stdout).contains("english_dir/one.txt"));
+
+    let out_test = ejecutar_bhg(&[
+        "test",
+        paquete.to_str().expect("utf8"),
+        "--password",
+        "secret123",
+    ]);
+    assert!(out_test.status.success());
+
+    // 3. bhg extract selectivo con --dest, --only y --overwrite
+    let out_ext = ejecutar_bhg(&[
+        "extract",
+        paquete.to_str().expect("utf8"),
+        "--dest",
+        salida.to_str().expect("utf8"),
+        "--password",
+        "secret123",
+        "--only",
+        "english_dir/two.txt",
+        "--overwrite",
+        "replace",
+    ]);
+    assert!(
+        out_ext.status.success(),
+        "falló 'bhg extract': {}",
+        String::from_utf8_lossy(&out_ext.stderr)
+    );
+    assert!(!salida.join("english_dir/one.txt").exists());
+    assert_eq!(
+        fs::read_to_string(salida.join("english_dir/two.txt")).expect("leer two"),
+        "Second file"
+    );
+
+    // 4. bhg license y bhg completions
+    assert!(ejecutar_bhg(&["license"]).status.success());
+    assert!(ejecutar_bhg(&["completions", "bash"]).status.success());
+
+    let _ = fs::remove_dir_all(&base);
 }
