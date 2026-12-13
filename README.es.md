@@ -93,6 +93,28 @@ cargo build --release --workspace
 
 ---
 
+## Rendimiento (*Benchmarks*)
+
+Medido sobre un corpus mixto (**14.66 MiB** de texto + JSONL + datos binarios) en Windows (`Intel Core i7-10870H @ 2.20GHz`, 16 hilos) compilado en modo `--release`:
+
+| Formato / Perfil | Tamaño final | Ahorro | Compresión (MiB/s) | Extracción (MiB/s) |
+| :--- | ---: | ---: | ---: | ---: |
+| `.bhg (Rápido)` *(primera ejecución en frío)* | 2.28 MiB | 84.5% | 51.8 | 587.7 |
+| `.bhg (Equilibrado)` | 2.95 MiB | 79.9% | **260.7** | 627.2 |
+| `.bhg (Ultra)` | 2.20 MiB | 85.0% | 3.9 | 537.4 |
+| `.bhg (Cifrado Eq.)` | 2.95 MiB | 79.9% | 89.8 | 103.0 |
+| `.tar.zst (Equilibrado)` | 2.34 MiB | 84.0% | 211.7 | 643.9 |
+| `.zip (Equilibrado)` | 2.50 MiB | 82.9% | 113.1 | 379.1 |
+| `.tar.gz (Equilibrado)` | 2.50 MiB | 83.0% | 95.3 | **674.9** |
+| `.7z (Estándar)` | 2.16 MiB | **85.3%** | 3.8 | 198.0 |
+
+Para reproducirlo en tu equipo:
+```powershell
+cargo run --release -p bhg_nucleo --example benchmark_formatos
+```
+
+---
+
 ## Política de firma de código (*Code Signing Policy*)
 
 Para los lanzamientos firmados de Windows, la firma de código gratuita es proporcionada por [SignPath.io](https://signpath.io/), utilizando un certificado de [SignPath Foundation](https://signpath.org/).
