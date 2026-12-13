@@ -66,6 +66,7 @@ bhG/
 ├── LICENSE-MIT                 # Licencia MIT
 ├── LICENSE-APACHE              # Licencia Apache 2.0
 ├── AVISOS_TERCEROS.md          # Avisos legales de dependencias (incluyendo Iced)
+├── PRIVACY.md                  # Política de privacidad (Inglés y Español)
 ├── assets/                     # Icono oficial PNG, ICO multi-resolución y RGBA
 ├── docs/                       # Especificación binaria de .bhg v1.0
 ├── empaquetado/                # Scripts de distribución y menú contextual opcional
