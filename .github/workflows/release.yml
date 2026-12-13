@@ -140,6 +140,11 @@ jobs:
           path: artefactos
           merge-multiple: true
 
+      - name: Generar sumas de verificación SHA-256
+        run: |
+          cd artefactos
+          sha256sum * > SHA256SUMS.txt
+
       - name: Crear Release en GitHub
         uses: softprops/action-gh-release@v2
         with:

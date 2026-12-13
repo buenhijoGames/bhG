@@ -136,12 +136,15 @@ cargo run --release -p bhg_nucleo --example benchmark_formatos
 
 ---
 
-## Code Signing Policy
+## Code Signing & Verification Policy
 
-For signed Windows releases, free code signing is provided by [SignPath.io](https://signpath.io/), using a certificate by [SignPath Foundation](https://signpath.org/).
-
-- **Build & Provenance:** Official release binaries (`bhg.exe`, `bhg-gui.exe`, and `bhG-Setup-*.exe`) are compiled exclusively from tagged commits on `main` using GitHub-hosted runners via [`.github/workflows/release.yml`](.github/workflows/release.yml).
-- **Roles & Approval:** Source changes, reviews, and release signing approvals are managed by the project maintainer (**buenhijoGames**).
+- **Current signing status:** Windows release binaries (`bhg.exe`, `bhg-gui.exe`, and `bhG-Setup-*.exe`) are **currently unsigned** while the project builds the public visibility required to reapply for free open-source signing through [SignPath Foundation](https://signpath.org/) / [SignPath.io](https://signpath.io/). Because of this, Windows SmartScreen may show an initial warning on first launch — click **More info → Run anyway** after verifying the checksum, use the portable `.zip` archive, or build directly from source with `cargo`.
+- **Checksum verification:** Every GitHub Release starting from the next tag includes `SHA256SUMS.txt` so you can verify downloaded files locally:
+  ```powershell
+  Get-FileHash .\bhG-Setup-0.1.0.exe -Algorithm SHA256
+  ```
+- **Build & Provenance:** Official release binaries are compiled exclusively from tagged commits on `main` using GitHub-hosted runners via [`.github/workflows/release.yml`](.github/workflows/release.yml).
+- **Roles & Approval:** Source changes, reviews, and releases are managed by the project maintainer (**buenhijoGames**).
 - **Privacy & Integrity:** This software does not transmit personal data, bundle third-party installers, or include any closed-source components. See our [Privacy Policy](PRIVACY.md).
 
 ---
