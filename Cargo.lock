@@ -364,7 +364,7 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 
 [[package]]
 name = "bhg_cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bhg_nucleo",
  "clap",
@@ -376,7 +376,7 @@ dependencies = [
 
 [[package]]
 name = "bhg_gui"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bhg_nucleo",
  "iced",
@@ -386,7 +386,7 @@ dependencies = [
 
 [[package]]
 name = "bhg_nucleo"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "argon2",
  "blake3",
