@@ -1,12 +1,12 @@
 # Línea base oficial del juez de rendimiento de bhG
 # Generado con: cargo run --release -p bhg_nucleo --example juez_bhg -- --actualizar-base
 id	bytes_originales	bytes_comprimidos	comp_mib_s	extr_mib_s
-rapido_mixto	15367129	2392844	871.61	624.07
-equilibrado_mixto	15367129	2454090	374.08	631.89
-ultra_mixto	15367129	2307591	3.87	431.94
-cifrado_mixto	15367129	2454220	100.11	106.68
-rapido_incompresible	12582934	12583585	813.69	599.85
-equilibrado_incompresible	12582934	12583585	826.65	579.53
-rapido_pequenos	2347629	177597	17.49	9.89
-equilibrado_pequenos	2347629	153833	16.35	9.40
-equilibrado_texto	17480108	2199509	240.76	624.60
+rapido_mixto	15367129	2391402	805.24	661.34
+equilibrado_mixto	15367129	2448786	481.82	623.63
+ultra_mixto	15367129	2307591	3.80	417.80
+cifrado_mixto	15367129	2448978	111.08	106.62
+rapido_incompresible	12582934	12583836	788.03	590.19
+equilibrado_incompresible	12582934	12583836	788.83	577.46
+rapido_pequenos	2347629	179562	18.51	9.54
+equilibrado_pequenos	2347629	155659	17.28	9.36
+equilibrado_texto	17480108	2140541	297.38	654.58

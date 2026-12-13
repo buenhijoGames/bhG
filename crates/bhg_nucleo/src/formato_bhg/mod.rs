@@ -45,8 +45,8 @@ use crate::utilidades::{
 };
 
 /// Número de bloques procesados simultáneamente en cada lote paralelo para
-/// equilibrar velocidad máxima con un consumo constante de ~32–64 MiB de RAM.
-const BLOQUES_POR_LOTE_PARALELO: usize = 8;
+/// equilibrar velocidad máxima (hasta 16 hilos) con un consumo constante de ~32–64 MiB de RAM.
+const BLOQUES_POR_LOTE_PARALELO: usize = 16;
 
 /// Tamaño máximo (64 KiB) para leer archivos pequeños en lotes paralelos durante la compresión.
 const UMBRAL_ARCHIVO_PEQUENO_PARALELO: u64 = 64 * 1024;
