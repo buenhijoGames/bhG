@@ -132,6 +132,61 @@ struct TareaSegmento {
     seg: SegmentoBloque,
 }
 
+/// Tarea directa para extraer un archivo contenido íntegramente en un único bloque.
+struct TareaExtraccionDirecta<'a> {
+    ruta_destino: PathBuf,
+    datos: &'a [u8],
+    hash_esperado: [u8; 32],
+    ruta_logica: &'a str,
+}
+
+/// Devuelve la extensión en minúsculas de una ruta lógica, o cadena vacía si no tiene.
+fn extension_minusculas(ruta: &str) -> String {
+    Path::new(ruta)
+        .extension()
+        .and_then(std::ffi::OsStr::to_str)
+        .map_or_else(String::new, str::to_ascii_lowercase)
+}
+
+/// Devuelve `1` si la extensión suele corresponder a datos ya comprimidos o binarios
+/// de alta entropía, y `0` en caso contrario.
+fn prioridad_extension_incompresible(ext: &str) -> u8 {
+    u8::from(matches!(
+        ext,
+        "jpg"
+            | "jpeg"
+            | "png"
+            | "webp"
+            | "avif"
+            | "heic"
+            | "gif"
+            | "mp4"
+            | "mov"
+            | "mkv"
+            | "avi"
+            | "webm"
+            | "mp3"
+            | "aac"
+            | "ogg"
+            | "flac"
+            | "opus"
+            | "zip"
+            | "7z"
+            | "rar"
+            | "gz"
+            | "tgz"
+            | "zst"
+            | "tzst"
+            | "xz"
+            | "txz"
+            | "bz2"
+            | "bhg"
+            | "pdf"
+            | "woff2"
+            | "bin"
+    ))
+}
+
 /// Estado de un archivo abierto temporalmente mientras recibe sus segmentos en streaming.
 struct ArchivoEnExtraccion {
     ruta_destino: PathBuf,
@@ -216,42 +271,6 @@ impl Archivador for FormatoBhg {
         //    para maximizar la compresión sólida y las rachas paralelas de archivos pequeños.
         // 3) Archivos con extensiones típicamente ya comprimidas/binarias al final, evitando
         //    que contaminen bloques sólidos de texto y facilitando que la sonda los omita.
-        let es_ext_incompresible = |ext: &str| -> u8 {
-            u8::from(matches!(
-                ext,
-                "jpg"
-                    | "jpeg"
-                    | "png"
-                    | "webp"
-                    | "avif"
-                    | "heic"
-                    | "gif"
-                    | "mp4"
-                    | "mov"
-                    | "mkv"
-                    | "avi"
-                    | "webm"
-                    | "mp3"
-                    | "aac"
-                    | "ogg"
-                    | "flac"
-                    | "opus"
-                    | "zip"
-                    | "7z"
-                    | "rar"
-                    | "gz"
-                    | "tgz"
-                    | "zst"
-                    | "tzst"
-                    | "xz"
-                    | "txz"
-                    | "bz2"
-                    | "bhg"
-                    | "pdf"
-                    | "woff2"
-                    | "bin"
-            ))
-        };
         elementos.sort_by(|a, b| {
             let grupo = |t: TipoEntrada| match t {
                 TipoEntrada::Directorio => 0_u8,
@@ -260,18 +279,10 @@ impl Archivador for FormatoBhg {
             };
             grupo(a.tipo).cmp(&grupo(b.tipo)).then_with(|| {
                 if a.tipo == TipoEntrada::Archivo {
-                    let ext_a = Path::new(&a.ruta_logica)
-                        .extension()
-                        .and_then(|s| s.to_str())
-                        .map(str::to_ascii_lowercase)
-                        .unwrap_or_default();
-                    let ext_b = Path::new(&b.ruta_logica)
-                        .extension()
-                        .and_then(|s| s.to_str())
-                        .map(str::to_ascii_lowercase)
-                        .unwrap_or_default();
-                    es_ext_incompresible(&ext_a)
-                        .cmp(&es_ext_incompresible(&ext_b))
+                    let ext_a = extension_minusculas(&a.ruta_logica);
+                    let ext_b = extension_minusculas(&b.ruta_logica);
+                    prioridad_extension_incompresible(&ext_a)
+                        .cmp(&prioridad_extension_incompresible(&ext_b))
                         .then_with(|| ext_a.cmp(&ext_b))
                         .then_with(|| a.tamano.cmp(&b.tamano))
                         .then_with(|| a.ruta_logica.cmp(&b.ruta_logica))
@@ -981,7 +992,7 @@ impl Extractor for FormatoBhg {
 
             for (id_bloque, datos_bloque) in lista_descomprimida {
                 if let Some(tareas) = plan_bloques.remove(&id_bloque) {
-                    let mut tareas_un_segmento: Vec<(PathBuf, &[u8], [u8; 32], &str)> = Vec::new();
+                    let mut tareas_un_segmento: Vec<TareaExtraccionDirecta<'_>> = Vec::new();
                     let mut tareas_multi: Vec<TareaSegmento> = Vec::new();
 
                     for tarea in tareas {
@@ -1009,12 +1020,12 @@ impl Extractor for FormatoBhg {
                             {
                                 fs::create_dir_all(padre)?;
                             }
-                            tareas_un_segmento.push((
-                                ruta_dest,
-                                trozo,
-                                entrada.hash_blake3_archivo,
-                                entrada.ruta.as_str(),
-                            ));
+                            tareas_un_segmento.push(TareaExtraccionDirecta {
+                                ruta_destino: ruta_dest,
+                                datos: trozo,
+                                hash_esperado: entrada.hash_blake3_archivo,
+                                ruta_logica: entrada.ruta.as_str(),
+                            });
                         } else {
                             tareas_multi.push(tarea);
                         }
@@ -1025,29 +1036,22 @@ impl Extractor for FormatoBhg {
                     if !tareas_un_segmento.is_empty() {
                         let bytes_lote_directo: u64 = tareas_un_segmento
                             .iter()
-                            .map(|(_, trozo, _, _)| u64::try_from(trozo.len()).unwrap_or(0))
+                            .map(|t| u64::try_from(t.datos.len()).unwrap_or(0))
                             .sum();
                         let cantidad_directa = u64::try_from(tareas_un_segmento.len()).unwrap_or(0);
-                        let ultima_ruta = tareas_un_segmento
-                            .last()
-                            .map(|(_, _, _, r)| (*r).to_owned());
+                        let ultima_ruta =
+                            tareas_un_segmento.last().map(|t| t.ruta_logica.to_owned());
 
-                        let escribir_uno = |(ruta_dest, trozo, hash_esperado, ruta_logica): &(
-                            PathBuf,
-                            &[u8],
-                            [u8; 32],
-                            &str,
-                        )|
-                         -> ResultadoBhg<()> {
-                            let hash_calculado = *blake3::hash(trozo).as_bytes();
-                            if hash_calculado != *hash_esperado {
+                        let escribir_uno = |t: &TareaExtraccionDirecta<'_>| -> ResultadoBhg<()> {
+                            let hash_calculado = *blake3::hash(t.datos).as_bytes();
+                            if hash_calculado != t.hash_esperado {
                                 return Err(ErrorBhg::IntegridadInvalida {
-                                    entrada: (*ruta_logica).to_owned(),
+                                    entrada: t.ruta_logica.to_owned(),
                                     detalle: "la huella BLAKE3 del archivo extraído no coincide"
                                         .to_owned(),
                                 });
                             }
-                            fs::write(ruta_dest, trozo)?;
+                            fs::write(&t.ruta_destino, t.datos)?;
                             Ok(())
                         };
 
