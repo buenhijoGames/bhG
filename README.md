@@ -120,14 +120,14 @@ Measured on a mixed corpus (**14.66 MiB** of text + JSONL + binary data) on Wind
 
 | Format / Profile | Output Size | Savings | Compress (MiB/s) | Extract (MiB/s) |
 | :--- | ---: | ---: | ---: | ---: |
-| `.bhg (Rapido)` *(cold first run)* | 2.28 MiB | 84.5% | 49.9 | 560.6 |
-| `.bhg (Equilibrado)` | 2.95 MiB | 79.9% | **351.2** | 625.0 |
-| `.bhg (Ultra)` | 2.20 MiB | 85.0% | 4.2 | 488.6 |
-| `.bhg (Encrypted Eq.)` | 2.95 MiB | 79.9% | 104.7 | 112.1 |
-| `.tar.zst (Equilibrado)` | 2.34 MiB | 84.0% | 319.5 | **789.7** |
-| `.zip (Equilibrado)` | 2.50 MiB | 82.9% | 178.9 | 224.0 |
-| `.tar.gz (Equilibrado)` | 2.50 MiB | 83.0% | 164.8 | 353.8 |
-| `.7z (Standard)` | 2.16 MiB | **85.3%** | 4.3 | 212.3 |
+| `.bhg (Rapido)` *(cold first run)* | 2.28 MiB | 84.4% | 40.0 | 695.1 |
+| `.bhg (Equilibrado)` | 2.34 MiB | 84.1% | **518.4** | 605.5 |
+| `.bhg (Ultra)` | 2.20 MiB | 85.0% | 3.7 | 415.9 |
+| `.bhg (Encrypted Eq.)` | 2.34 MiB | 84.1% | 108.1 | 118.2 |
+| `.tar.zst (Equilibrado)` | 2.34 MiB | 84.0% | 310.8 | 838.1 |
+| `.zip (Equilibrado)` | 2.50 MiB | 82.9% | 157.4 | 455.2 |
+| `.tar.gz (Equilibrado)` | 2.50 MiB | 83.0% | 151.6 | **862.1** |
+| `.7z (Standard)` | 2.16 MiB | **85.3%** | 4.4 | 250.3 |
 
 Reproduce locally:
 ```powershell
@@ -141,7 +141,7 @@ cargo run --release -p bhg_nucleo --example benchmark_formatos
 - **Current signing status:** Windows release binaries (`bhg.exe`, `bhg-gui.exe`, and `bhG-Setup-*.exe`) are **currently unsigned** while the project builds the public visibility required to reapply for free open-source signing through [SignPath Foundation](https://signpath.org/) / [SignPath.io](https://signpath.io/). Because of this, Windows SmartScreen may show an initial warning on first launch — click **More info → Run anyway** after verifying the checksum, use the portable `.zip` archive, or build directly from source with `cargo`.
 - **Checksum verification:** Every GitHub Release starting from the next tag includes `SHA256SUMS.txt` so you can verify downloaded files locally:
   ```powershell
-  Get-FileHash .\bhG-Setup-0.1.0.exe -Algorithm SHA256
+  Get-FileHash .\bhG-Setup-0.1.1.exe -Algorithm SHA256
   ```
 - **Build & Provenance:** Official release binaries are compiled exclusively from tagged commits on `main` using GitHub-hosted runners via [`.github/workflows/release.yml`](.github/workflows/release.yml).
 - **Roles & Approval:** Source changes, reviews, and releases are managed by the project maintainer (**buenhijoGames**).

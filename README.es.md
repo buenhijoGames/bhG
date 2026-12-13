@@ -120,14 +120,14 @@ Medido sobre un corpus mixto (**14.66 MiB** de texto + JSONL + datos binarios) e
 
 | Formato / Perfil | Tamaño final | Ahorro | Compresión (MiB/s) | Extracción (MiB/s) |
 | :--- | ---: | ---: | ---: | ---: |
-| `.bhg (Rápido)` *(primera ejecución en frío)* | 2.28 MiB | 84.5% | 49.9 | 560.6 |
-| `.bhg (Equilibrado)` | 2.95 MiB | 79.9% | **351.2** | 625.0 |
-| `.bhg (Ultra)` | 2.20 MiB | 85.0% | 4.2 | 488.6 |
-| `.bhg (Cifrado Eq.)` | 2.95 MiB | 79.9% | 104.7 | 112.1 |
-| `.tar.zst (Equilibrado)` | 2.34 MiB | 84.0% | 319.5 | **789.7** |
-| `.zip (Equilibrado)` | 2.50 MiB | 82.9% | 178.9 | 224.0 |
-| `.tar.gz (Equilibrado)` | 2.50 MiB | 83.0% | 164.8 | 353.8 |
-| `.7z (Estándar)` | 2.16 MiB | **85.3%** | 4.3 | 212.3 |
+| `.bhg (Rápido)` *(primera ejecución en frío)* | 2.28 MiB | 84.4% | 40.0 | 695.1 |
+| `.bhg (Equilibrado)` | 2.34 MiB | 84.1% | **518.4** | 605.5 |
+| `.bhg (Ultra)` | 2.20 MiB | 85.0% | 3.7 | 415.9 |
+| `.bhg (Cifrado Eq.)` | 2.34 MiB | 84.1% | 108.1 | 118.2 |
+| `.tar.zst (Equilibrado)` | 2.34 MiB | 84.0% | 310.8 | 838.1 |
+| `.zip (Equilibrado)` | 2.50 MiB | 82.9% | 157.4 | 455.2 |
+| `.tar.gz (Equilibrado)` | 2.50 MiB | 83.0% | 151.6 | **862.1** |
+| `.7z (Estándar)` | 2.16 MiB | **85.3%** | 4.4 | 250.3 |
 
 Para reproducirlo en tu equipo:
 ```powershell
@@ -141,7 +141,7 @@ cargo run --release -p bhg_nucleo --example benchmark_formatos
 - **Estado actual de la firma:** Los binarios de lanzamiento para Windows (`bhg.exe`, `bhg-gui.exe` y `bhG-Setup-*.exe`) **aún no llevan firma digital Authenticode**, mientras el proyecto reúne la visibilidad pública necesaria para volver a solicitar firma gratuita de código abierto en [SignPath Foundation](https://signpath.org/) / [SignPath.io](https://signpath.io/). Por ello, Windows SmartScreen puede mostrar un aviso preventivo la primera vez: tras comprobar la suma de verificación, pulsa **Más información → Ejecutar de todas formas**, utiliza el paquete portable `.zip` o compila directamente desde el código fuente con `cargo`.
 - **Verificación por SHA-256:** A partir de la próxima versión, cada Release en GitHub incluye un archivo `SHA256SUMS.txt` para comprobar la integridad de tu descarga:
   ```powershell
-  Get-FileHash .\bhG-Setup-0.1.0.exe -Algorithm SHA256
+  Get-FileHash .\bhG-Setup-0.1.1.exe -Algorithm SHA256
   ```
 - **Compilación y procedencia:** Los binarios oficiales de lanzamiento se compilan exclusivamente a partir de *tags* en `main` mediante *runners* alojados en GitHub a través de [`.github/workflows/release.yml`](.github/workflows/release.yml).
 - **Roles y aprobación:** Los cambios de código, revisiones y lanzamientos son gestionados por el mantenedor del proyecto (**buenhijoGames**).
