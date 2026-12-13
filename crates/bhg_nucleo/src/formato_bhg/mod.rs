@@ -52,8 +52,8 @@ const BLOQUES_POR_LOTE_PARALELO: usize = 8;
 /// de incompresibilidad en perfiles `Equilibrado` y `Ultra`.
 const UMBRAL_SONDA_INCOMPRESIBLE: usize = 256 * 1024;
 
-/// Tamaño de la muestra usada en la sonda rápida de compresibilidad (32 KiB).
-const TAMANO_MUESTRA_SONDA: usize = 32 * 1024;
+/// Tamaño de cada una de las 3 muestras usadas en la sonda rápida de compresibilidad (16 KiB).
+const TAMANO_MUESTRA_SONDA: usize = 16 * 1024;
 
 /// Implementación del motor de archivo propio `.bhg` v1.0.
 #[derive(Debug, Clone, Copy, Default)]
@@ -968,19 +968,66 @@ fn volcar_lote_bloques<W: Write>(
     Ok(())
 }
 
-/// Comprueba rápidamente con una muestra de 32 KiB si un bloque grande es
-/// prácticamente incompresible (vídeo, imágenes, archivos ya comprimidos).
+/// Pre-filtro ultrarrápido (sin asignaciones) que estima si una muestra de 4 KiB
+/// tiene distribución casi uniforme de bytes (típica de vídeo, imágenes o datos cifrados).
+///
+/// Devuelve `false` al instante para texto, código, JSON o binarios estructurados,
+/// evitando invocar Zstd innecesariamente en la sonda.
+fn muestra_parece_alta_entropia(muestra: &[u8]) -> bool {
+    let mut conteos = [0u16; 256];
+    let mut distintos = 0u16;
+    for &b in muestra {
+        let c = &mut conteos[usize::from(b)];
+        if *c == 0 {
+            distintos += 1;
+        }
+        *c = c.saturating_add(1);
+    }
+    // En 4 KiB de datos ya comprimidos/aleatorios aparecen prácticamente los 256 valores
+    // posibles (normalmente >= 245). En texto/código/JSON raramente superan ~110.
+    distintos >= 240
+}
+
+/// Comprueba rápidamente con 3 muestras distribuidas (inicio, centro y final, de 16 KiB cada una)
+/// si un bloque grande es prácticamente incompresible en toda su extensión (vídeo, imágenes,
+/// archivos ya comprimidos).
+///
+/// Usar un pre-filtro de entropía de 4 KiB + tres puntos evita tanto penalizar bloques
+/// compresibles en perfil `Rapido` como descartar bloques mixtos (texto + binario).
 fn es_probablemente_incompresible(datos: &[u8]) -> bool {
     if datos.len() < UMBRAL_SONDA_INCOMPRESIBLE {
         return false;
     }
-    let inicio_muestra = (datos.len() / 2).saturating_sub(TAMANO_MUESTRA_SONDA / 2);
-    let muestra = &datos[inicio_muestra..inicio_muestra + TAMANO_MUESTRA_SONDA];
-    let Ok(comp) = zstd::bulk::compress(muestra, 1) else {
-        return false;
-    };
-    // Si Zstd nivel 1 ahorra menos del 2% en la muestra, el bloque es incompresible.
-    comp.len().saturating_mul(100) >= muestra.len().saturating_mul(98)
+
+    let max_inicio = datos.len().saturating_sub(TAMANO_MUESTRA_SONDA);
+    let posiciones = [
+        (datos.len() / 6).min(max_inicio),
+        (datos.len() / 2)
+            .saturating_sub(TAMANO_MUESTRA_SONDA / 2)
+            .min(max_inicio),
+        (datos.len().saturating_mul(5) / 6).min(max_inicio),
+    ];
+
+    // Pre-filtro en ~2 µs por punto: si cualquiera de los 3 puntos tiene baja entropía,
+    // el bloque es claramente compresible y no invocamos Zstd en la sonda.
+    for inicio in posiciones {
+        if !muestra_parece_alta_entropia(&datos[inicio..inicio + 4096]) {
+            return false;
+        }
+    }
+
+    for inicio in posiciones {
+        let muestra = &datos[inicio..inicio + TAMANO_MUESTRA_SONDA];
+        let Ok(comp) = zstd::bulk::compress(muestra, 1) else {
+            return false;
+        };
+        // Si alguna de las 3 muestras ahorra al menos un 2%, merece la pena comprimir el bloque.
+        if comp.len().saturating_mul(100) < muestra.len().saturating_mul(98) {
+            return false;
+        }
+    }
+
+    true
 }
 
 /// Comprime un bloque individual con Zstd de forma adaptativa y, si existe clave,
@@ -1001,22 +1048,21 @@ fn comprimir_un_bloque(
         [0u8; 32]
     };
 
-    // Sonda rápida: evita quemar CPU comprimiendo bloques de vídeo/ruido en niveles medios/altos.
-    let (algoritmo, carga_clara) =
-        if nivel_zstd >= 3 && es_probablemente_incompresible(&bloque.datos) {
-            (AlgoritmoBloque::SinCompresion, bloque.datos)
-        } else {
-            let comprimido = zstd::bulk::compress(&bloque.datos, nivel_zstd).map_err(|e| {
-                ErrorBhg::Compresion(format!("error Zstd en bloque {}: {e}", bloque.id_bloque))
-            })?;
+    // Sonda rápida multi-punto: evita quemar CPU comprimiendo bloques de vídeo/ruido en cualquier perfil.
+    let (algoritmo, carga_clara) = if es_probablemente_incompresible(&bloque.datos) {
+        (AlgoritmoBloque::SinCompresion, bloque.datos)
+    } else {
+        let comprimido = zstd::bulk::compress(&bloque.datos, nivel_zstd).map_err(|e| {
+            ErrorBhg::Compresion(format!("error Zstd en bloque {}: {e}", bloque.id_bloque))
+        })?;
 
-            // Compresión adaptativa: si Zstd no ahorra espacio, mover los datos originales sin copiar.
-            if comprimido.len() < bloque.datos.len() {
-                (AlgoritmoBloque::Zstd, comprimido)
-            } else {
-                (AlgoritmoBloque::SinCompresion, bloque.datos)
-            }
-        };
+        // Compresión adaptativa: si Zstd no ahorra espacio, mover los datos originales sin copiar.
+        if comprimido.len() < bloque.datos.len() {
+            (AlgoritmoBloque::Zstd, comprimido)
+        } else {
+            (AlgoritmoBloque::SinCompresion, bloque.datos)
+        }
+    };
 
     let (nonce_aead, hash_blake3, carga_util) = if let Some(clave_maestra) = clave {
         let aad =
