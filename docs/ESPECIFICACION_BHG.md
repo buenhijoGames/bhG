@@ -156,9 +156,11 @@ Situado exactamente en los últimos 64 bytes del archivo `.bhg` para lectura dir
 
 | Perfil | Nivel Zstd | Tamaño de bloque objetivo | Uso recomendado |
 | --- | :---: | :---: | --- |
-| **Rápido** (`0`) | `1` | 4 MiB | Copias locales masivas, velocidad cercana al límite del SSD. |
-| **Equilibrado** (`1`) | `6` | 4 MiB | Uso diario: excelente ratio y gran velocidad multihilo. |
-| **Ultra** (`2`) | `19` | 8 MiB | Distribución, archivado a largo plazo y mínimo tamaño posible. |
+| **Rápido** (`0`) | `1` | 2 MiB | Copias locales masivas, velocidad cercana al límite del SSD. |
+| **Equilibrado** (`1`) | `6` | 2 MiB | Uso diario: excelente ratio y gran velocidad multihilo. |
+| **Ultra** (`2`) | `19` | 2 MiB | Distribución, archivado a largo plazo y mínimo tamaño posible. |
+
+> El tamaño de bloque se guarda en la cabecera de cada archivo y cada bloque declara su propio tamaño original, por lo que los lectores aceptan archivos creados con cualquier tamaño de bloque (incluidos los antiguos de 4 y 8 MiB).
 
 ---
 

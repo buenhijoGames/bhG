@@ -87,11 +87,17 @@ pub fn perfil_desde_u8(valor: u8) -> ResultadoBhg<PerfilCompresion> {
 }
 
 /// Devuelve el tamaño objetivo de bloque (en bytes) recomendado para cada perfil.
+///
+/// Se usan 2 MiB en todos los perfiles para repartir el trabajo entre más hilos;
+/// en `Ultra` multiplica la velocidad con una pérdida de ratio despreciable.
 #[must_use]
 pub const fn tamano_bloque_para_perfil(perfil: PerfilCompresion) -> u32 {
+    // Se mantiene el `match` exhaustivo para obligar a decidir el tamaño de bloque
+    // si en el futuro se añade un perfil nuevo.
     match perfil {
-        PerfilCompresion::Rapido | PerfilCompresion::Equilibrado => 2 * 1024 * 1024, // 2 MiB
-        PerfilCompresion::Ultra => 8 * 1024 * 1024,                                  // 8 MiB
+        PerfilCompresion::Rapido | PerfilCompresion::Equilibrado | PerfilCompresion::Ultra => {
+            2 * 1024 * 1024 // 2 MiB
+        }
     }
 }
 
