@@ -801,9 +801,9 @@ impl AplicacionBhg {
             .spacing(8)
             .height(Length::Fill),
         )
-        .width(235)
+        .width(215)
         .height(Length::Fill)
-        .padding(20)
+        .padding(18)
         .style(estilo_barra_lateral(self.modo_tema))
         .into()
     }
@@ -821,6 +821,14 @@ impl AplicacionBhg {
         ]
         .spacing(4);
 
+        let contador_origenes = if self.origenes.is_empty() {
+            String::new()
+        } else if self.origenes.len() == 1 {
+            "1 elemento".to_owned()
+        } else {
+            format!("{} elementos", self.origenes.len())
+        };
+
         let acciones_origen = row![
             button(text("+ Añadir archivos").size(14))
                 .padding([9, 14])
@@ -831,6 +839,7 @@ impl AplicacionBhg {
                 .style(estilo_boton_secundario(self.modo_tema))
                 .on_press(Mensaje::AnadirCarpeta),
             Space::new().width(Length::Fill),
+            text(contador_origenes).size(12).color(p.texto_suave),
             button(text("Limpiar lista").size(13))
                 .padding([9, 14])
                 .style(estilo_boton_peligro(self.modo_tema))
@@ -841,13 +850,24 @@ impl AplicacionBhg {
 
         let lista_origenes: Element<'_, Mensaje> = if self.origenes.is_empty() {
             container(
-                text("Aún no hay archivos seleccionados. Arrastra elementos a esta ventana.")
+                column![
+                    text("Aún no hay archivos seleccionados")
+                        .size(15)
+                        .color(p.texto),
+                    text(
+                        "Arrastra archivos o carpetas a esta ventana, o usa los botones de arriba."
+                    )
                     .size(13)
                     .color(p.texto_suave),
+                ]
+                .spacing(6)
+                .align_x(Alignment::Center),
             )
             .width(Length::Fill)
-            .padding(26)
+            .height(Length::Fill)
+            .padding(24)
             .center_x(Length::Fill)
+            .center_y(Length::Fill)
             .style(estilo_zona_suave(self.modo_tema))
             .into()
         } else {
@@ -873,16 +893,24 @@ impl AplicacionBhg {
                 .style(estilo_zona_suave(self.modo_tema));
                 col = col.push(fila);
             }
-            scrollable(col).height(130).into()
+            scrollable(col)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into()
         };
 
-        let tarjeta_origenes = container(column![acciones_origen, lista_origenes].spacing(10))
-            .width(Length::Fill)
-            .padding(16)
-            .style(estilo_tarjeta(self.modo_tema));
+        let tarjeta_origenes = container(
+            column![acciones_origen, lista_origenes]
+                .spacing(12)
+                .height(Length::Fill),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(16)
+        .style(estilo_tarjeta(self.modo_tema));
 
-        // Selector de formatos
-        let mut fila_formatos = Row::new().spacing(8);
+        // Selector compacto de formatos
+        let mut fila_formatos = Row::new().spacing(6);
         for fmt in [
             FormatoArchivo::Bhg,
             FormatoArchivo::Zip,
@@ -893,81 +921,103 @@ impl AplicacionBhg {
         ] {
             let activo = self.formato_salida == fmt;
             let btn = button(text(format!(".{}", fmt.extension())).size(13))
-                .padding([8, 12])
+                .padding([7, 11])
                 .style(estilo_boton_nav(self.modo_tema, activo))
                 .on_press(Mensaje::SeleccionarFormato(fmt));
             fila_formatos = fila_formatos.push(btn);
         }
 
-        // Selector de perfiles
-        let mut fila_perfiles = Row::new().spacing(8);
-        for perfil in [
-            PerfilCompresion::Rapido,
-            PerfilCompresion::Equilibrado,
-            PerfilCompresion::Ultra,
+        // Selector compacto de perfiles (cabe en la misma fila que los formatos)
+        let mut fila_perfiles = Row::new().spacing(6);
+        for (perfil, etiqueta) in [
+            (PerfilCompresion::Rapido, "Rápido"),
+            (PerfilCompresion::Equilibrado, "Equilibrado"),
+            (PerfilCompresion::Ultra, "Ultra"),
         ] {
             let activo = self.perfil == perfil;
-            let btn = button(text(perfil.descripcion()).size(13))
-                .padding([8, 12])
+            let btn = button(text(etiqueta).size(13))
+                .padding([7, 12])
                 .style(estilo_boton_nav(self.modo_tema, activo))
                 .on_press(Mensaje::SeleccionarPerfil(perfil));
             fila_perfiles = fila_perfiles.push(btn);
         }
 
-        let bloque_clave: Element<'_, Mensaje> = if self.formato_salida == FormatoArchivo::Bhg {
-            column![
-                text("Cifrado autenticado (opcional — Argon2id + XChaCha20-Poly1305)")
-                    .size(13)
-                    .color(p.texto_suave),
-                text_input(
-                    "Contraseña opcional para cifrar datos y nombres...",
-                    &self.contrasena_comp
-                )
-                .secure(true)
-                .padding(10)
-                .style(estilo_entrada_texto(self.modo_tema))
-                .on_input(Mensaje::CambiarContrasenaComp),
-            ]
-            .spacing(6)
-            .into()
-        } else {
-            text("Consejo: elige .bhg para compresión paralela máxima y cifrado autenticado con ocultación de nombres.")
-                .size(12)
-                .color(p.texto_suave)
-                .into()
+        let descripcion_perfil = match self.perfil {
+            PerfilCompresion::Rapido => "máxima velocidad",
+            PerfilCompresion::Equilibrado => "recomendado",
+            PerfilCompresion::Ultra => "máxima compresión",
         };
 
+        let fila_superior_opciones = row![
+            column![
+                text("Formato de salida").size(12).color(p.texto_suave),
+                fila_formatos,
+            ]
+            .spacing(6),
+            Space::new().width(Length::Fill),
+            column![
+                text(format!("Perfil de compresión · {descripcion_perfil}"))
+                    .size(12)
+                    .color(p.texto_suave),
+                fila_perfiles,
+            ]
+            .spacing(6),
+        ]
+        .spacing(16)
+        .align_y(Alignment::End);
+
         let mut boton_comprimir = button(text("Comprimir ahora...").size(15))
-            .padding([12, 22])
+            .padding([10, 22])
             .style(estilo_boton_primario(self.modo_tema));
         if !self.en_curso && !self.origenes.is_empty() {
             boton_comprimir = boton_comprimir.on_press(Mensaje::IniciarCompresion);
         }
 
-        let tarjeta_opciones = container(
+        let fila_accion: Element<'_, Mensaje> = if self.formato_salida == FormatoArchivo::Bhg {
             column![
-                text("Formato de salida").size(13).color(p.texto_suave),
-                fila_formatos,
-                text("Perfil de compresión").size(13).color(p.texto_suave),
-                fila_perfiles,
-                bloque_clave,
-                Space::new().height(4),
-                row![Space::new().width(Length::Fill), boton_comprimir],
+                text("Cifrado autenticado (opcional — Argon2id + XChaCha20-Poly1305)")
+                    .size(12)
+                    .color(p.texto_suave),
+                row![
+                    text_input(
+                        "Contraseña opcional para cifrar datos y nombres...",
+                        &self.contrasena_comp
+                    )
+                    .secure(true)
+                    .padding(10)
+                    .width(Length::Fill)
+                    .style(estilo_entrada_texto(self.modo_tema))
+                    .on_input(Mensaje::CambiarContrasenaComp),
+                    boton_comprimir,
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center),
             ]
-            .spacing(9),
-        )
-        .width(Length::Fill)
-        .padding(16)
-        .style(estilo_tarjeta(self.modo_tema));
+            .spacing(6)
+            .into()
+        } else {
+            row![
+                text("Consejo: elige .bhg para compresión paralela máxima y cifrado autenticado con ocultación de nombres.")
+                    .size(12)
+                    .color(p.texto_suave)
+                    .width(Length::Fill),
+                boton_comprimir,
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center)
+            .into()
+        };
 
-        scrollable(
-            column![titulo, tarjeta_origenes, tarjeta_opciones]
-                .spacing(14)
-                .width(Length::Fill),
-        )
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
+        let tarjeta_opciones = container(column![fila_superior_opciones, fila_accion].spacing(12))
+            .width(Length::Fill)
+            .padding(16)
+            .style(estilo_tarjeta(self.modo_tema));
+
+        column![titulo, tarjeta_origenes, tarjeta_opciones]
+            .spacing(14)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
     }
 
     /// Renderiza la pantalla de exploración, verificación y extracción selectiva paginada.
