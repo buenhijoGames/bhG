@@ -215,9 +215,32 @@ impl Default for AplicacionBhg {
 }
 
 impl AplicacionBhg {
-    /// Inicializa la aplicación con estado por defecto.
+    /// Inicializa la aplicación y procesa posibles rutas pasadas al ejecutable
+    /// (por ejemplo, al hacer doble clic en un `.bhg` o usar «Abrir con bhG»).
     fn nuevo() -> (Self, Task<Mensaje>) {
-        (Self::default(), Task::none())
+        let mut app = Self::default();
+        let rutas: Vec<PathBuf> = std::env::args_os()
+            .skip(1)
+            .map(PathBuf::from)
+            .filter(|ruta| ruta.exists())
+            .collect();
+
+        if rutas.len() == 1
+            && rutas[0].is_file()
+            && bhg_nucleo::detectar_formato_archivo(&rutas[0]).is_ok()
+        {
+            app.seccion = Seccion::Explorar;
+            app.cargar_archivo_explorar_asincrono(rutas[0].clone());
+        } else if !rutas.is_empty() {
+            app.seccion = Seccion::Comprimir;
+            for ruta in rutas {
+                if !app.origenes.contains(&ruta) {
+                    app.origenes.push(ruta);
+                }
+            }
+        }
+
+        (app, Task::none())
     }
 
     /// Título dinámico de la ventana.
