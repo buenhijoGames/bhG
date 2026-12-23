@@ -34,7 +34,7 @@ use crate::preferencias::{PreferenciasGui, abrir_carpeta_en_sistema};
 use crate::tema::{
     ModoTema, estilo_barra_lateral, estilo_barra_progreso, estilo_boton_nav, estilo_boton_peligro,
     estilo_boton_primario, estilo_boton_secundario, estilo_entrada_texto, estilo_tarjeta,
-    estilo_zona_suave,
+    estilo_zona_arrastre, estilo_zona_suave,
 };
 
 /// Texto legal completo de avisos de terceros incrustado en el binario GUI.
@@ -153,6 +153,8 @@ enum Mensaje {
     TickProgreso,
     CancelarOperacion,
     AbrirUltimaCarpeta,
+    ArchivoSobreVentana,
+    ArchivoSalioVentana,
     ArchivoArrastrado(PathBuf),
 }
 
@@ -189,6 +191,7 @@ struct AplicacionBhg {
     trabajo: Arc<EstadoTrabajo>,
     mensaje_estado: Option<(String, bool)>,
     ultima_carpeta_salida: Option<PathBuf>,
+    arrastrando_archivo: bool,
 }
 
 impl Default for AplicacionBhg {
@@ -219,6 +222,7 @@ impl Default for AplicacionBhg {
             trabajo: Arc::new(EstadoTrabajo::default()),
             mensaje_estado: None,
             ultima_carpeta_salida: None,
+            arrastrando_archivo: false,
         }
     }
 }
@@ -272,6 +276,8 @@ impl AplicacionBhg {
     /// Suscripciones activas (arrastrar y soltar archivos + refresco de progreso si hay tarea).
     fn suscripcion(&self) -> Subscription<Mensaje> {
         let eventos_ventana = iced::event::listen_with(|evento, _, _| match evento {
+            Event::Window(window::Event::FileHovered(_)) => Some(Mensaje::ArchivoSobreVentana),
+            Event::Window(window::Event::FilesHoveredLeft) => Some(Mensaje::ArchivoSalioVentana),
             Event::Window(window::Event::FileDropped(ruta)) => {
                 Some(Mensaje::ArchivoArrastrado(ruta))
             }
@@ -388,17 +394,40 @@ impl AplicacionBhg {
                     return Task::none();
                 }
                 let ext = self.formato_salida.extension();
-                let nombre_sugerido = format!("paquete.{ext}");
+                let nombre_base = if self.origenes.len() == 1 {
+                    let primero = &self.origenes[0];
+                    let crudo = if primero.is_dir() {
+                        primero.file_name()
+                    } else {
+                        primero.file_stem()
+                    };
+                    crudo
+                        .and_then(std::ffi::OsStr::to_str)
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("paquete")
+                        .to_owned()
+                } else {
+                    "paquete".to_owned()
+                };
+                let carpeta_inicial = self
+                    .origenes
+                    .first()
+                    .and_then(|p| p.parent())
+                    .filter(|p| !p.as_os_str().is_empty() && p.exists())
+                    .map(std::path::Path::to_path_buf);
+
+                let nombre_sugerido = format!("{nombre_base}.{ext}");
                 let etiqueta_filtro = format!("Archivo .{ext}");
                 return Task::perform(
                     async move {
-                        rfd::AsyncFileDialog::new()
+                        let mut dialogo = rfd::AsyncFileDialog::new()
                             .set_title("Guardar archivo comprimido")
                             .set_file_name(&nombre_sugerido)
-                            .add_filter(etiqueta_filtro, &[ext])
-                            .save_file()
-                            .await
-                            .map(|h| h.path().to_path_buf())
+                            .add_filter(etiqueta_filtro, &[ext]);
+                        if let Some(dir) = carpeta_inicial {
+                            dialogo = dialogo.set_directory(dir);
+                        }
+                        dialogo.save_file().await.map(|h| h.path().to_path_buf())
                     },
                     Mensaje::DestinoCompresionElegido,
                 );
@@ -638,19 +667,28 @@ impl AplicacionBhg {
                     abrir_carpeta_en_sistema(carpeta);
                 }
             }
-            Mensaje::ArchivoArrastrado(ruta) => match self.seccion {
-                Seccion::Comprimir => {
-                    if !self.origenes.contains(&ruta) {
-                        self.origenes.push(ruta);
+            Mensaje::ArchivoSobreVentana => {
+                self.arrastrando_archivo = true;
+            }
+            Mensaje::ArchivoSalioVentana => {
+                self.arrastrando_archivo = false;
+            }
+            Mensaje::ArchivoArrastrado(ruta) => {
+                self.arrastrando_archivo = false;
+                match self.seccion {
+                    Seccion::Comprimir => {
+                        if !self.origenes.contains(&ruta) {
+                            self.origenes.push(ruta);
+                        }
+                    }
+                    Seccion::Explorar | Seccion::AcercaDe => {
+                        self.seccion = Seccion::Explorar;
+                        if !self.en_curso {
+                            self.cargar_archivo_explorar_asincrono(ruta);
+                        }
                     }
                 }
-                Seccion::Explorar | Seccion::AcercaDe => {
-                    self.seccion = Seccion::Explorar;
-                    if !self.en_curso {
-                        self.cargar_archivo_explorar_asincrono(ruta);
-                    }
-                }
-            },
+            }
         }
 
         Task::none()
@@ -906,6 +944,13 @@ impl AplicacionBhg {
             format!("{} elementos", self.origenes.len())
         };
 
+        let mut btn_limpiar = button(text("Limpiar lista").size(13))
+            .padding([9, 14])
+            .style(estilo_boton_peligro(self.modo_tema));
+        if !self.origenes.is_empty() && !self.en_curso {
+            btn_limpiar = btn_limpiar.on_press(Mensaje::LimpiarOrigenes);
+        }
+
         let acciones_origen = row![
             button(text("+ Añadir archivos").size(14))
                 .padding([9, 14])
@@ -917,25 +962,33 @@ impl AplicacionBhg {
                 .on_press(Mensaje::AnadirCarpeta),
             Space::new().width(Length::Fill),
             text(contador_origenes).size(12).color(p.texto_suave),
-            button(text("Limpiar lista").size(13))
-                .padding([9, 14])
-                .style(estilo_boton_peligro(self.modo_tema))
-                .on_press(Mensaje::LimpiarOrigenes),
+            btn_limpiar,
         ]
         .spacing(10)
         .align_y(Alignment::Center);
 
         let lista_origenes: Element<'_, Mensaje> = if self.origenes.is_empty() {
+            let (titulo_vacio, subtitulo_vacio) = if self.arrastrando_archivo {
+                (
+                    "Suelta aquí para añadir a la compresión",
+                    "Puedes soltar archivos sueltos o carpetas completas.",
+                )
+            } else {
+                (
+                    "Aún no hay archivos seleccionados",
+                    "Arrastra archivos o carpetas a esta ventana, o usa los botones de arriba.",
+                )
+            };
             container(
                 column![
-                    text("Aún no hay archivos seleccionados")
+                    text(titulo_vacio)
                         .size(15)
-                        .color(p.texto),
-                    text(
-                        "Arrastra archivos o carpetas a esta ventana, o usa los botones de arriba."
-                    )
-                    .size(13)
-                    .color(p.texto_suave),
+                        .color(if self.arrastrando_archivo {
+                            p.acento
+                        } else {
+                            p.texto
+                        }),
+                    text(subtitulo_vacio).size(13).color(p.texto_suave),
                 ]
                 .spacing(6)
                 .align_x(Alignment::Center),
@@ -945,7 +998,10 @@ impl AplicacionBhg {
             .padding(24)
             .center_x(Length::Fill)
             .center_y(Length::Fill)
-            .style(estilo_zona_suave(self.modo_tema))
+            .style(estilo_zona_arrastre(
+                self.modo_tema,
+                self.arrastrando_archivo,
+            ))
             .into()
         } else {
             let mut col = Column::new().spacing(6);
@@ -1185,26 +1241,35 @@ impl AplicacionBhg {
                 .color(p.texto_suave)
         };
 
+        let mut btn_sel_filtrados = button(
+            text(format!(
+                "Seleccionar filtrados ({})",
+                self.indices_filtrados.len()
+            ))
+            .size(13),
+        )
+        .padding([9, 12])
+        .style(estilo_boton_secundario(self.modo_tema));
+        if !self.indices_filtrados.is_empty() {
+            btn_sel_filtrados = btn_sel_filtrados.on_press(Mensaje::SeleccionarFiltrados);
+        }
+
+        let mut btn_limpiar_sel =
+            button(text(format!("Limpiar selección ({})", self.seleccionadas.len())).size(13))
+                .padding([9, 12])
+                .style(estilo_boton_secundario(self.modo_tema));
+        if !self.seleccionadas.is_empty() {
+            btn_limpiar_sel = btn_limpiar_sel.on_press(Mensaje::LimpiarSeleccion);
+        }
+
         let barra_filtro = row![
             text_input("Buscar dentro del archivo...", &self.filtro_busqueda)
                 .padding(9)
                 .width(Length::Fill)
                 .style(estilo_entrada_texto(self.modo_tema))
                 .on_input(Mensaje::CambiarFiltro),
-            button(
-                text(format!(
-                    "Seleccionar filtrados ({})",
-                    self.indices_filtrados.len()
-                ))
-                .size(13)
-            )
-            .padding([9, 12])
-            .style(estilo_boton_secundario(self.modo_tema))
-            .on_press(Mensaje::SeleccionarFiltrados),
-            button(text(format!("Limpiar selección ({})", self.seleccionadas.len())).size(13))
-                .padding([9, 12])
-                .style(estilo_boton_secundario(self.modo_tema))
-                .on_press(Mensaje::LimpiarSeleccion),
+            btn_sel_filtrados,
+            btn_limpiar_sel,
         ]
         .spacing(10)
         .align_y(Alignment::Center);
@@ -1249,13 +1314,31 @@ impl AplicacionBhg {
         }
 
         let area_tabla: Element<'_, Mensaje> = if total_filtradas == 0 {
-            container(text("Sin entradas visibles.").size(13).color(p.texto_suave))
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .center_x(Length::Fill)
-                .center_y(Length::Fill)
-                .style(estilo_zona_suave(self.modo_tema))
-                .into()
+            let texto_vacio = if self.arrastrando_archivo {
+                "Suelta el archivo comprimido aquí para abrirlo."
+            } else if self.archivo_abierto.is_some() {
+                "Ninguna entrada coincide con el filtro actual."
+            } else {
+                "Arrastra un archivo comprimido aquí o pulsa «Abrir archivo...»."
+            };
+            container(
+                text(texto_vacio)
+                    .size(13)
+                    .color(if self.arrastrando_archivo {
+                        p.acento
+                    } else {
+                        p.texto_suave
+                    }),
+            )
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .center_x(Length::Fill)
+            .center_y(Length::Fill)
+            .style(estilo_zona_arrastre(
+                self.modo_tema,
+                self.arrastrando_archivo,
+            ))
+            .into()
         } else {
             scrollable(col_entradas)
                 .width(Length::Fill)
