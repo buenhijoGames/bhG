@@ -23,7 +23,7 @@ use crate::rasgos::{
 use crate::seguridad::{ControladorLimites, resolver_ruta_destino};
 use crate::utilidades::{
     GuardiaSalidaParcial, LectorControlado, NotificadorThrottled, coincide_filtro_entrada,
-    es_mismo_archivo_destino, resolver_destino_canonico,
+    debe_excluirse, es_mismo_archivo_destino, resolver_destino_canonico,
 };
 
 /// Motor de compresión y extracción para archivos estándar `.7z`.
@@ -71,7 +71,10 @@ impl Archivador for FormatoSieteZ {
         });
 
         let destino_canonico = resolver_destino_canonico(destino);
-        let entradas = recolectar_rutas_7z(origenes, destino_canonico.as_deref(), cancelacion)?;
+        let mut entradas = recolectar_rutas_7z(origenes, destino_canonico.as_deref(), cancelacion)?;
+        if !opciones.patrones_exclusion.is_empty() {
+            entradas.retain(|(_, ruta, _, _)| !debe_excluirse(ruta, &opciones.patrones_exclusion));
+        }
         let bytes_totales: u64 = entradas.iter().map(|(_, _, tam, _)| *tam).sum();
         let archivos_totales = u64::try_from(entradas.len()).unwrap_or(u64::MAX);
 

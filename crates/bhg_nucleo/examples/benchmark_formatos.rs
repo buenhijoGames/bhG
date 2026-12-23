@@ -156,6 +156,7 @@ fn main() {
                     hilos: None,
                     contrasena: contrasena.map(str::to_owned),
                     preservar_metadatos: true,
+                    ..OpcionesCompresion::default()
                 },
                 &ObservadorVacio,
                 &cancelacion,

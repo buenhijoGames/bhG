@@ -200,6 +200,10 @@ enum Comando {
         /// Contraseña para cifrar el archivo (Argon2id + XChaCha20-Poly1305 en `.bhg`).
         #[arg(short = 'c', long = "contrasena", aliases = ["password", "pass", "contraseña"])]
         contrasena: Option<String>,
+
+        /// Patrones a excluir (repetible: ej. `-x target -x node_modules -x "*.tmp"`).
+        #[arg(short = 'x', long = "excluir", alias = "exclude")]
+        excluir: Vec<String>,
     },
 
     /// Extrae un archivo comprimido detectando su formato automáticamente.
@@ -307,6 +311,7 @@ fn ejecutar(comando: Comando, cancelacion: &ControlCancelacion) -> ResultadoBhg<
             formato,
             hilos,
             contrasena,
+            excluir,
         } => {
             let rutas_origen: Vec<&Path> = origenes.iter().map(PathBuf::as_path).collect();
             let opciones = OpcionesCompresion {
@@ -314,6 +319,7 @@ fn ejecutar(comando: Comando, cancelacion: &ControlCancelacion) -> ResultadoBhg<
                 hilos,
                 contrasena,
                 preservar_metadatos: true,
+                patrones_exclusion: excluir,
             };
 
             let observador = ObservadorCli::nuevo();

@@ -187,6 +187,80 @@ pub fn coincide_filtro_entrada<S: std::hash::BuildHasher>(
     false
 }
 
+/// Comprueba si un texto coincide con un patrón con comodines simples (`*`).
+fn coincide_comodin(patron: &str, texto: &str) -> bool {
+    let p_bytes = patron.as_bytes();
+    let t_bytes = texto.as_bytes();
+    let (mut pi, mut ti) = (0_usize, 0_usize);
+    let mut estrella: Option<usize> = None;
+    let mut marca_texto = 0_usize;
+
+    while ti < t_bytes.len() {
+        if pi < p_bytes.len() && p_bytes[pi] == t_bytes[ti] {
+            pi += 1;
+            ti += 1;
+        } else if pi < p_bytes.len() && p_bytes[pi] == b'*' {
+            estrella = Some(pi);
+            marca_texto = ti;
+            pi += 1;
+        } else if let Some(pos_estrella) = estrella {
+            pi = pos_estrella + 1;
+            marca_texto += 1;
+            ti = marca_texto;
+        } else {
+            return false;
+        }
+    }
+
+    while pi < p_bytes.len() && p_bytes[pi] == b'*' {
+        pi += 1;
+    }
+    pi == p_bytes.len()
+}
+
+/// Determina si `ruta_logica` debe excluirse al comprimir según `patrones`.
+///
+/// Cada patrón puede ser:
+/// - Un nombre de carpeta o archivo (p. ej. `target`, `node_modules`, `.git`), que
+///   excluye cualquier ruta que contenga ese segmento.
+/// - Un patrón con comodines `*` (p. ej. `*.tmp`, `*.log`, `build/*.o`), evaluado
+///   contra cada segmento o contra la ruta completa si contiene `/`.
+#[must_use]
+pub fn debe_excluirse(ruta_logica: &str, patrones: &[String]) -> bool {
+    if patrones.is_empty() {
+        return false;
+    }
+    let ruta_norm = ruta_logica.trim_matches('/').replace('\\', "/");
+    let ruta_lower = ruta_norm.to_ascii_lowercase();
+
+    for raw in patrones {
+        let pat = raw.trim().trim_matches('/').replace('\\', "/");
+        if pat.is_empty() {
+            continue;
+        }
+        let pat_lower = pat.to_ascii_lowercase();
+        if pat_lower.contains('/') {
+            let pat_subruta = format!("*/{pat_lower}");
+            if coincide_comodin(&pat_lower, &ruta_lower)
+                || coincide_comodin(&pat_subruta, &ruta_lower)
+                || ruta_lower.starts_with(&format!("{pat_lower}/"))
+                || ruta_lower.contains(&format!("/{pat_lower}/"))
+                || ruta_lower.ends_with(&format!("/{pat_lower}"))
+            {
+                return true;
+            }
+        } else {
+            for segmento in ruta_lower.split('/') {
+                if coincide_comodin(&pat_lower, segmento) {
+                    return true;
+                }
+            }
+        }
+    }
+
+    false
+}
+
 /// Comprueba si una ruta de entrada en disco coincide con el archivo destino de
 /// salida (para evitar auto-inclusión recursiva si se guarda el paquete dentro
 /// de la misma carpeta que se está comprimiendo).
@@ -237,5 +311,26 @@ mod pruebas {
             &filtro
         ));
         assert!(!coincide_filtro_entrada("otro.txt", &filtro));
+    }
+
+    #[test]
+    fn exclusion_soporta_carpetas_y_comodines() {
+        let patrones = vec![
+            "target".to_owned(),
+            "node_modules".to_owned(),
+            "*.tmp".to_owned(),
+            "logs/*.bak".to_owned(),
+        ];
+
+        assert!(debe_excluirse("mi_app/target", &patrones));
+        assert!(debe_excluirse("mi_app/target/debug/app.exe", &patrones));
+        assert!(debe_excluirse("web/node_modules/pkg/index.js", &patrones));
+        assert!(debe_excluirse("borrador.tmp", &patrones));
+        assert!(debe_excluirse("sub/ARCHIVO.TMP", &patrones));
+        assert!(debe_excluirse("app/logs/ayer.bak", &patrones));
+
+        assert!(!debe_excluirse("mi_app/src/main.rs", &patrones));
+        assert!(!debe_excluirse("mi_app/target_extra/info.txt", &patrones));
+        assert!(!debe_excluirse("app/datos/ayer.bak", &patrones));
     }
 }

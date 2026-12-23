@@ -185,6 +185,9 @@ pub struct OpcionesCompresion {
     pub contrasena: Option<String>,
     /// Indica si deben preservarse permisos y marcas de tiempo originales.
     pub preservar_metadatos: bool,
+    /// Patrones de exclusión (nombres de carpeta/archivo como `target`, `node_modules`
+    /// o comodines simples como `*.tmp`, `*.log`).
+    pub patrones_exclusion: Vec<String>,
 }
 
 impl Default for OpcionesCompresion {
@@ -194,6 +197,7 @@ impl Default for OpcionesCompresion {
             hilos: None,
             contrasena: None,
             preservar_metadatos: true,
+            patrones_exclusion: Vec::new(),
         }
     }
 }
