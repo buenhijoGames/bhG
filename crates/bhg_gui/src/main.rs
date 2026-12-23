@@ -10,6 +10,7 @@
 //! - Barra de progreso con telemetría en vivo (`MiB/s`, `ETA`, bytes y etapa)
 //!   y cancelación cooperativa instantánea.
 
+mod preferencias;
 mod tema;
 
 use std::collections::BTreeSet;
@@ -29,6 +30,7 @@ use iced::widget::{
 };
 use iced::{Alignment, Element, Event, Length, Subscription, Task, Theme, window};
 
+use crate::preferencias::{PreferenciasGui, abrir_carpeta_en_sistema};
 use crate::tema::{
     ModoTema, estilo_barra_lateral, estilo_barra_progreso, estilo_boton_nav, estilo_boton_peligro,
     estilo_boton_primario, estilo_boton_secundario, estilo_entrada_texto, estilo_tarjeta,
@@ -148,6 +150,7 @@ enum Mensaje {
     // Operación en curso y eventos de ventana
     TickProgreso,
     CancelarOperacion,
+    AbrirUltimaCarpeta,
     ArchivoArrastrado(PathBuf),
 }
 
@@ -182,6 +185,7 @@ struct AplicacionBhg {
     cancelacion: ControlCancelacion,
     trabajo: Arc<EstadoTrabajo>,
     mensaje_estado: Option<(String, bool)>,
+    ultima_carpeta_salida: Option<PathBuf>,
 }
 
 impl Default for AplicacionBhg {
@@ -210,15 +214,22 @@ impl Default for AplicacionBhg {
             cancelacion: ControlCancelacion::nuevo(),
             trabajo: Arc::new(EstadoTrabajo::default()),
             mensaje_estado: None,
+            ultima_carpeta_salida: None,
         }
     }
 }
 
 impl AplicacionBhg {
-    /// Inicializa la aplicación y procesa posibles rutas pasadas al ejecutable
-    /// (por ejemplo, al hacer doble clic en un `.bhg` o usar «Abrir con bhG»).
+    /// Inicializa la aplicación cargando las preferencias del usuario y procesando
+    /// posibles rutas pasadas al ejecutable (doble clic en `.bhg` o «Abrir con bhG»).
     fn nuevo() -> (Self, Task<Mensaje>) {
-        let mut app = Self::default();
+        let prefs = PreferenciasGui::cargar();
+        let mut app = Self {
+            modo_tema: prefs.modo_tema,
+            formato_salida: prefs.formato_salida,
+            perfil: prefs.perfil,
+            ..Self::default()
+        };
         let rutas: Vec<PathBuf> = std::env::args_os()
             .skip(1)
             .map(PathBuf::from)
@@ -295,6 +306,7 @@ impl AplicacionBhg {
             }
             Mensaje::AlternarTema => {
                 self.modo_tema = self.modo_tema.alternar();
+                self.guardar_preferencias();
             }
 
             // Diálogos asíncronos no bloqueantes (rfd::AsyncFileDialog)
@@ -355,9 +367,11 @@ impl AplicacionBhg {
                 if !fmt.soporta_cifrado() {
                     self.contrasena_comp.clear();
                 }
+                self.guardar_preferencias();
             }
             Mensaje::SeleccionarPerfil(perfil) => {
                 self.perfil = perfil;
+                self.guardar_preferencias();
             }
             Mensaje::CambiarContrasenaComp(texto) => {
                 self.contrasena_comp = texto;
@@ -597,6 +611,11 @@ impl AplicacionBhg {
                     "Cancelando operación de forma segura...".clone_into(&mut self.etiqueta_tarea);
                 }
             }
+            Mensaje::AbrirUltimaCarpeta => {
+                if let Some(ref carpeta) = self.ultima_carpeta_salida {
+                    abrir_carpeta_en_sistema(carpeta);
+                }
+            }
             Mensaje::ArchivoArrastrado(ruta) => match self.seccion {
                 Seccion::Comprimir => {
                     if !self.origenes.contains(&ruta) {
@@ -615,6 +634,16 @@ impl AplicacionBhg {
         Task::none()
     }
 
+    /// Guarda las preferencias actuales de la GUI en disco.
+    fn guardar_preferencias(&self) {
+        PreferenciasGui {
+            modo_tema: self.modo_tema,
+            formato_salida: self.formato_salida,
+            perfil: self.perfil,
+        }
+        .guardar();
+    }
+
     /// Lanza una operación pesada en un hilo independiente del SO sin congelar la GUI.
     fn iniciar_tarea_fondo<F>(&mut self, etiqueta: &str, tarea: F)
     where
@@ -625,6 +654,7 @@ impl AplicacionBhg {
         self.inicio_operacion = Some(Instant::now());
         self.progreso_actual = None;
         self.mensaje_estado = None;
+        self.ultima_carpeta_salida = None;
         self.cancelacion = ControlCancelacion::nuevo();
         self.trabajo = Arc::new(EstadoTrabajo::default());
 
@@ -680,6 +710,7 @@ impl AplicacionBhg {
                     resumen.porcentaje_ahorro(),
                     resumen.duracion.as_secs_f64()
                 );
+                self.ultima_carpeta_salida = destino.parent().map(std::path::Path::to_path_buf);
                 self.mensaje_estado = Some((msg, false));
             }
             ResultadoTrabajo::ListadoOk {
@@ -716,6 +747,7 @@ impl AplicacionBhg {
                     formatear_bytes(resumen.bytes_salida),
                     resumen.duracion.as_secs_f64()
                 );
+                self.ultima_carpeta_salida = Some(destino);
                 self.mensaje_estado = Some((msg, false));
             }
             ResultadoTrabajo::VerificacionOk { formato, resumen } => {
@@ -1405,7 +1437,20 @@ impl AplicacionBhg {
             .into()
         } else if let Some((ref texto_estado, es_error)) = self.mensaje_estado {
             let color = if es_error { p.peligro } else { p.exito };
-            text(texto_estado).size(13).color(color).into()
+            if !es_error && self.ultima_carpeta_salida.is_some() {
+                row![
+                    text(texto_estado).size(13).color(color).width(Length::Fill),
+                    button(text("Abrir carpeta").size(12))
+                        .padding([6, 12])
+                        .style(estilo_boton_secundario(self.modo_tema))
+                        .on_press(Mensaje::AbrirUltimaCarpeta),
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center)
+                .into()
+            } else {
+                text(texto_estado).size(13).color(color).into()
+            }
         } else {
             text("Listo · Formatos: .bhg, .zip, .tar.zst, .tar.gz, .tar.xz, .7z")
                 .size(12)
