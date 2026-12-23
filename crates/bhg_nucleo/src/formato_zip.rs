@@ -31,6 +31,50 @@ use crate::utilidades::{
     resolver_destino_canonico,
 };
 
+/// Indica si una ruta lógica corresponde a un formato habitualmente ya comprimido,
+/// donde aplicar Deflate en ZIP desperdicia CPU sin reducir tamaño.
+fn es_extension_ya_comprimida(ruta_logica: &str) -> bool {
+    let Some(ext) = Path::new(ruta_logica)
+        .extension()
+        .and_then(std::ffi::OsStr::to_str)
+    else {
+        return false;
+    };
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "jpg"
+            | "jpeg"
+            | "png"
+            | "webp"
+            | "avif"
+            | "heic"
+            | "gif"
+            | "mp4"
+            | "mov"
+            | "mkv"
+            | "avi"
+            | "webm"
+            | "mp3"
+            | "aac"
+            | "ogg"
+            | "flac"
+            | "opus"
+            | "zip"
+            | "7z"
+            | "rar"
+            | "gz"
+            | "tgz"
+            | "zst"
+            | "tzst"
+            | "xz"
+            | "txz"
+            | "bz2"
+            | "bhg"
+            | "pdf"
+            | "woff2"
+    )
+}
+
 /// Motor de compresión y extracción para el formato estándar `.zip`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct FormatoZip;
@@ -44,6 +88,7 @@ impl FormatoZip {
 }
 
 impl Archivador for FormatoZip {
+    #[allow(clippy::too_many_lines)]
     fn comprimir(
         &self,
         origenes: &[&Path],
@@ -118,10 +163,16 @@ impl Archivador for FormatoZip {
                     ErrorBhg::Compresion(format!("error creando directorio ZIP: {e}"))
                 })?;
             } else {
-                let opts = SimpleFileOptions::default()
-                    .compression_method(CompressionMethod::Deflated)
-                    .compression_level(Some(nivel))
-                    .large_file(tamano >= u64::from(u32::MAX));
+                let opts = if tamano == 0 || es_extension_ya_comprimida(&ruta_logica) {
+                    SimpleFileOptions::default()
+                        .compression_method(CompressionMethod::Stored)
+                        .large_file(tamano >= u64::from(u32::MAX))
+                } else {
+                    SimpleFileOptions::default()
+                        .compression_method(CompressionMethod::Deflated)
+                        .compression_level(Some(nivel))
+                        .large_file(tamano >= u64::from(u32::MAX))
+                };
 
                 escritor.start_file(&ruta_logica, opts).map_err(|e| {
                     ErrorBhg::Compresion(format!("error iniciando archivo ZIP: {e}"))
