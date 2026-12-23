@@ -28,7 +28,7 @@ use crate::rasgos::{
 use crate::seguridad::{ControladorLimites, resolver_ruta_destino};
 use crate::utilidades::{
     GuardiaSalidaParcial, LectorControlado, NotificadorThrottled, coincide_filtro_entrada,
-    es_mismo_archivo_destino, resolver_destino_canonico,
+    debe_excluirse, es_mismo_archivo_destino, resolver_destino_canonico,
 };
 
 /// Códec de compresión aplicado sobre el contenedor TAR.
@@ -114,7 +114,11 @@ impl Archivador for FormatoTar {
         });
 
         let destino_canonico = resolver_destino_canonico(destino);
-        let entradas = recolectar_rutas_tar(origenes, destino_canonico.as_deref(), cancelacion)?;
+        let mut entradas =
+            recolectar_rutas_tar(origenes, destino_canonico.as_deref(), cancelacion)?;
+        if !opciones.patrones_exclusion.is_empty() {
+            entradas.retain(|(_, ruta, _, _)| !debe_excluirse(ruta, &opciones.patrones_exclusion));
+        }
         let bytes_totales: u64 = entradas.iter().map(|(_, _, tam, _)| *tam).sum();
 
         if let Some(padre) = destino.parent()

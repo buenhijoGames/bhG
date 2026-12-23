@@ -40,8 +40,8 @@ use crate::rasgos::{
 };
 use crate::seguridad::{ControladorLimites, resolver_ruta_destino, validar_enlace_simbolico};
 use crate::utilidades::{
-    GuardiaSalidaParcial, NotificadorThrottled, coincide_filtro_entrada, es_mismo_archivo_destino,
-    resolver_destino_canonico,
+    GuardiaSalidaParcial, NotificadorThrottled, coincide_filtro_entrada, debe_excluirse,
+    es_mismo_archivo_destino, resolver_destino_canonico,
 };
 
 /// Número de bloques procesados simultáneamente en cada lote paralelo para
@@ -289,6 +289,9 @@ impl Archivador for FormatoBhg {
             &mut notificador,
             cancelacion,
         )?;
+        if !opciones.patrones_exclusion.is_empty() {
+            elementos.retain(|e| !debe_excluirse(&e.ruta_logica, &opciones.patrones_exclusion));
+        }
         // Ordenación sólida inteligente:
         // 1) Directorios y enlaces simbólicos primero (ordenados por ruta).
         // 2) Archivos compresibles agrupados por extensión (minúsculas) y tamaño creciente,

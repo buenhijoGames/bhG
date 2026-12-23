@@ -27,8 +27,8 @@ use crate::rasgos::{
 };
 use crate::seguridad::{ControladorLimites, resolver_ruta_destino};
 use crate::utilidades::{
-    GuardiaSalidaParcial, NotificadorThrottled, coincide_filtro_entrada, es_mismo_archivo_destino,
-    resolver_destino_canonico,
+    GuardiaSalidaParcial, NotificadorThrottled, coincide_filtro_entrada, debe_excluirse,
+    es_mismo_archivo_destino, resolver_destino_canonico,
 };
 
 /// Indica si una ruta lógica corresponde a un formato habitualmente ya comprimido,
@@ -121,7 +121,10 @@ impl Archivador for FormatoZip {
         });
 
         let destino_canonico = resolver_destino_canonico(destino);
-        let entradas = recolectar_entradas(origenes, destino_canonico.as_deref(), cancelacion)?;
+        let mut entradas = recolectar_entradas(origenes, destino_canonico.as_deref(), cancelacion)?;
+        if !opciones.patrones_exclusion.is_empty() {
+            entradas.retain(|(_, ruta, _, _)| !debe_excluirse(ruta, &opciones.patrones_exclusion));
+        }
         let bytes_totales: u64 = entradas.iter().map(|(_, _, tam, _)| *tam).sum();
         let archivos_totales = u64::try_from(entradas.len()).unwrap_or(u64::MAX);
 

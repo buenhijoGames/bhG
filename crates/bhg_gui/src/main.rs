@@ -124,6 +124,7 @@ enum Mensaje {
     SeleccionarFormato(FormatoArchivo),
     SeleccionarPerfil(PerfilCompresion),
     CambiarContrasenaComp(String),
+    CambiarExclusionesComp(String),
     IniciarCompresion,
     DestinoCompresionElegido(Option<PathBuf>),
 
@@ -164,6 +165,7 @@ struct AplicacionBhg {
     formato_salida: FormatoArchivo,
     perfil: PerfilCompresion,
     contrasena_comp: String,
+    exclusiones_comp: String,
 
     // Estado de exploración (con caché de totales y filtro para 60 FPS)
     archivo_abierto: Option<PathBuf>,
@@ -197,6 +199,7 @@ impl Default for AplicacionBhg {
             formato_salida: FormatoArchivo::Bhg,
             perfil: PerfilCompresion::Equilibrado,
             contrasena_comp: String::new(),
+            exclusiones_comp: String::new(),
             archivo_abierto: None,
             formato_abierto: None,
             contrasena_exp: String::new(),
@@ -376,6 +379,9 @@ impl AplicacionBhg {
             Mensaje::CambiarContrasenaComp(texto) => {
                 self.contrasena_comp = texto;
             }
+            Mensaje::CambiarExclusionesComp(texto) => {
+                self.exclusiones_comp = texto;
+            }
             Mensaje::IniciarCompresion => {
                 if self.en_curso || self.origenes.is_empty() {
                     return Task::none();
@@ -414,6 +420,13 @@ impl AplicacionBhg {
 
                 let origenes = self.origenes.clone();
                 let formato = self.formato_salida;
+                let patrones_exclusion: Vec<String> = self
+                    .exclusiones_comp
+                    .split([',', ';'])
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned)
+                    .collect();
                 let opciones = OpcionesCompresion {
                     perfil: self.perfil,
                     hilos: None,
@@ -421,6 +434,7 @@ impl AplicacionBhg {
                         && formato == FormatoArchivo::Bhg)
                         .then(|| self.contrasena_comp.clone()),
                     preservar_metadatos: true,
+                    patrones_exclusion,
                 };
 
                 self.iniciar_tarea_fondo(
@@ -1063,10 +1077,25 @@ impl AplicacionBhg {
             .into()
         };
 
-        let tarjeta_opciones = container(column![fila_superior_opciones, fila_accion].spacing(12))
+        let fila_exclusiones = row![
+            text("Excluir:").size(12).color(p.texto_suave),
+            text_input(
+                "Opcional, separado por comas (ej. target, node_modules, *.tmp)...",
+                &self.exclusiones_comp
+            )
+            .padding([7, 10])
             .width(Length::Fill)
-            .padding(16)
-            .style(estilo_tarjeta(self.modo_tema));
+            .style(estilo_entrada_texto(self.modo_tema))
+            .on_input(Mensaje::CambiarExclusionesComp),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center);
+
+        let tarjeta_opciones =
+            container(column![fila_superior_opciones, fila_exclusiones, fila_accion].spacing(10))
+                .width(Length::Fill)
+                .padding(16)
+                .style(estilo_tarjeta(self.modo_tema));
 
         column![titulo, tarjeta_origenes, tarjeta_opciones]
             .spacing(14)

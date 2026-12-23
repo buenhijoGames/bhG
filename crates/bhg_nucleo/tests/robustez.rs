@@ -662,3 +662,50 @@ fn restaura_fecha_modificacion_al_extraer_bhg() {
 
     let _ = fs::remove_dir_all(&base);
 }
+
+#[test]
+fn respeta_patrones_de_exclusion_en_bhg_y_zip() {
+    let base = dir_temporal("exclusiones");
+    let proyecto = base.join("proyecto");
+    fs::create_dir_all(proyecto.join("src")).expect("crear src");
+    fs::create_dir_all(proyecto.join("target").join("debug")).expect("crear target");
+    fs::write(proyecto.join("src").join("main.rs"), "fn main() {}").expect("main.rs");
+    fs::write(proyecto.join("temporal.tmp"), "basura").expect("tmp");
+    fs::write(proyecto.join("target").join("debug").join("app.exe"), "bin").expect("exe");
+
+    let opciones = OpcionesCompresion {
+        patrones_exclusion: vec!["target".to_owned(), "*.tmp".to_owned()],
+        ..OpcionesCompresion::default()
+    };
+
+    let motor = MotorBhg::nuevo();
+    let cancelacion = ControlCancelacion::nuevo();
+
+    for (nombre, formato) in [
+        ("limpio.bhg", FormatoArchivo::Bhg),
+        ("limpio.zip", FormatoArchivo::Zip),
+    ] {
+        let salida = base.join(nombre);
+        motor
+            .comprimir(
+                &[proyecto.as_path()],
+                &salida,
+                Some(formato),
+                &opciones,
+                &ObservadorVacio,
+                &cancelacion,
+            )
+            .expect("comprimir con exclusiones");
+
+        let (_, entradas) = motor.listar(&salida, None).expect("listar");
+        assert!(entradas.iter().any(|e| e.ruta == "proyecto/src/main.rs"));
+        assert!(!entradas.iter().any(|e| e.ruta.contains("target")));
+        assert!(!entradas.iter().any(|e| {
+            std::path::Path::new(&e.ruta)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("tmp"))
+        }));
+    }
+
+    let _ = fs::remove_dir_all(&base);
+}
