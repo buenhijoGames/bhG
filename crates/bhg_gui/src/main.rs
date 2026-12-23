@@ -124,6 +124,7 @@ enum Mensaje {
     SeleccionarFormato(FormatoArchivo),
     SeleccionarPerfil(PerfilCompresion),
     CambiarContrasenaComp(String),
+    AlternarMostrarContrasenaComp,
     CambiarExclusionesComp(String),
     IniciarCompresion,
     DestinoCompresionElegido(Option<PathBuf>),
@@ -132,6 +133,7 @@ enum Mensaje {
     AbrirArchivoDialogo,
     ArchivoExplorarElegido(Option<PathBuf>),
     CambiarContrasenaExp(String),
+    AlternarMostrarContrasenaExp,
     RecargarArchivo,
     CambiarFiltro(String),
     PaginaAnterior,
@@ -158,22 +160,50 @@ enum Mensaje {
     ArchivoArrastrado(PathBuf),
 }
 
+/// Entrada añadida a la cola de compresión con metadatos cacheados al añadirla
+/// para evitar consultar el disco en cada fotograma de renderizado.
+#[derive(Debug, Clone)]
+struct OrigenComprimir {
+    ruta: PathBuf,
+    es_dir: bool,
+    tamano: Option<u64>,
+}
+
+impl OrigenComprimir {
+    /// Crea una entrada consultando `metadata` una sola vez.
+    fn desde_ruta(ruta: PathBuf) -> Self {
+        let meta = std::fs::metadata(&ruta).ok();
+        let es_dir = meta
+            .as_ref()
+            .map_or_else(|| ruta.is_dir(), std::fs::Metadata::is_dir);
+        let tamano = if es_dir { None } else { meta.map(|m| m.len()) };
+        Self {
+            ruta,
+            es_dir,
+            tamano,
+        }
+    }
+}
+
 /// Estado global de la aplicación gráfica **bhG**.
+#[allow(clippy::struct_excessive_bools)]
 struct AplicacionBhg {
     seccion: Seccion,
     modo_tema: ModoTema,
 
     // Estado de compresión
-    origenes: Vec<PathBuf>,
+    origenes: Vec<OrigenComprimir>,
     formato_salida: FormatoArchivo,
     perfil: PerfilCompresion,
     contrasena_comp: String,
+    mostrar_contrasena_comp: bool,
     exclusiones_comp: String,
 
     // Estado de exploración (con caché de totales y filtro para 60 FPS)
     archivo_abierto: Option<PathBuf>,
     formato_abierto: Option<FormatoArchivo>,
     contrasena_exp: String,
+    mostrar_contrasena_exp: bool,
     entradas: Vec<EntradaArchivo>,
     total_bytes_abierto: u64,
     filtro_busqueda: String,
@@ -203,10 +233,12 @@ impl Default for AplicacionBhg {
             formato_salida: FormatoArchivo::Bhg,
             perfil: PerfilCompresion::Equilibrado,
             contrasena_comp: String::new(),
+            mostrar_contrasena_comp: false,
             exclusiones_comp: String::new(),
             archivo_abierto: None,
             formato_abierto: None,
             contrasena_exp: String::new(),
+            mostrar_contrasena_exp: false,
             entradas: Vec::new(),
             total_bytes_abierto: 0,
             filtro_busqueda: String::new(),
@@ -253,8 +285,8 @@ impl AplicacionBhg {
         } else if !rutas.is_empty() {
             app.seccion = Seccion::Comprimir;
             for ruta in rutas {
-                if !app.origenes.contains(&ruta) {
-                    app.origenes.push(ruta);
+                if !app.origenes.iter().any(|o| o.ruta == ruta) {
+                    app.origenes.push(OrigenComprimir::desde_ruta(ruta));
                 }
             }
         }
@@ -336,8 +368,8 @@ impl AplicacionBhg {
             }
             Mensaje::ArchivosElegidos(Some(archivos)) => {
                 for ruta in archivos {
-                    if !self.origenes.contains(&ruta) {
-                        self.origenes.push(ruta);
+                    if !self.origenes.iter().any(|o| o.ruta == ruta) {
+                        self.origenes.push(OrigenComprimir::desde_ruta(ruta));
                     }
                 }
             }
@@ -360,8 +392,8 @@ impl AplicacionBhg {
                 );
             }
             Mensaje::CarpetaElegida(Some(carpeta)) => {
-                if !self.origenes.contains(&carpeta) {
-                    self.origenes.push(carpeta);
+                if !self.origenes.iter().any(|o| o.ruta == carpeta) {
+                    self.origenes.push(OrigenComprimir::desde_ruta(carpeta));
                 }
             }
             Mensaje::QuitarOrigen(idx) => {
@@ -386,6 +418,9 @@ impl AplicacionBhg {
             Mensaje::CambiarContrasenaComp(texto) => {
                 self.contrasena_comp = texto;
             }
+            Mensaje::AlternarMostrarContrasenaComp => {
+                self.mostrar_contrasena_comp = !self.mostrar_contrasena_comp;
+            }
             Mensaje::CambiarExclusionesComp(texto) => {
                 self.exclusiones_comp = texto;
             }
@@ -396,10 +431,10 @@ impl AplicacionBhg {
                 let ext = self.formato_salida.extension();
                 let nombre_base = if self.origenes.len() == 1 {
                     let primero = &self.origenes[0];
-                    let crudo = if primero.is_dir() {
-                        primero.file_name()
+                    let crudo = if primero.es_dir {
+                        primero.ruta.file_name()
                     } else {
-                        primero.file_stem()
+                        primero.ruta.file_stem()
                     };
                     crudo
                         .and_then(std::ffi::OsStr::to_str)
@@ -412,7 +447,7 @@ impl AplicacionBhg {
                 let carpeta_inicial = self
                     .origenes
                     .first()
-                    .and_then(|p| p.parent())
+                    .and_then(|o| o.ruta.parent())
                     .filter(|p| !p.as_os_str().is_empty() && p.exists())
                     .map(std::path::Path::to_path_buf);
 
@@ -448,7 +483,7 @@ impl AplicacionBhg {
                     destino = PathBuf::from(nueva_ruta);
                 }
 
-                let origenes = self.origenes.clone();
+                let origenes: Vec<PathBuf> = self.origenes.iter().map(|o| o.ruta.clone()).collect();
                 let formato = self.formato_salida;
                 let patrones_exclusion: Vec<String> = self
                     .exclusiones_comp
@@ -511,6 +546,9 @@ impl AplicacionBhg {
             }
             Mensaje::CambiarContrasenaExp(texto) => {
                 self.contrasena_exp = texto;
+            }
+            Mensaje::AlternarMostrarContrasenaExp => {
+                self.mostrar_contrasena_exp = !self.mostrar_contrasena_exp;
             }
             Mensaje::RecargarArchivo => {
                 if let Some(ruta) = self.archivo_abierto.clone() {
@@ -677,8 +715,8 @@ impl AplicacionBhg {
                 self.arrastrando_archivo = false;
                 match self.seccion {
                     Seccion::Comprimir => {
-                        if !self.origenes.contains(&ruta) {
-                            self.origenes.push(ruta);
+                        if !self.origenes.iter().any(|o| o.ruta == ruta) {
+                            self.origenes.push(OrigenComprimir::desde_ruta(ruta));
                         }
                     }
                     Seccion::Explorar | Seccion::AcercaDe => {
@@ -938,10 +976,18 @@ impl AplicacionBhg {
 
         let contador_origenes = if self.origenes.is_empty() {
             String::new()
-        } else if self.origenes.len() == 1 {
-            "1 elemento".to_owned()
         } else {
-            format!("{} elementos", self.origenes.len())
+            let etiqueta_cant = if self.origenes.len() == 1 {
+                "1 elemento".to_owned()
+            } else {
+                format!("{} elementos", self.origenes.len())
+            };
+            let bytes_archivos: u64 = self.origenes.iter().filter_map(|o| o.tamano).sum();
+            if bytes_archivos > 0 {
+                format!("{etiqueta_cant} · {}", formatear_bytes(bytes_archivos))
+            } else {
+                etiqueta_cant
+            }
         };
 
         let mut btn_limpiar = button(text("Limpiar lista").size(13))
@@ -1005,14 +1051,37 @@ impl AplicacionBhg {
             .into()
         } else {
             let mut col = Column::new().spacing(6);
-            for (idx, ruta) in self.origenes.iter().enumerate() {
-                let etiqueta = if ruta.is_dir() { "CARPETA" } else { "ARCHIVO" };
+            for (idx, origen) in self.origenes.iter().enumerate() {
+                let etiqueta = if origen.es_dir { "CARPETA" } else { "ARCHIVO" };
+                let nombre = origen.ruta.file_name().map_or_else(
+                    || origen.ruta.display().to_string(),
+                    |n| n.to_string_lossy().into_owned(),
+                );
+                let ruta_padre = origen
+                    .ruta
+                    .parent()
+                    .filter(|pad| !pad.as_os_str().is_empty())
+                    .map_or_else(String::new, |pad| {
+                        acortar_ruta_visual(&pad.display().to_string(), 62)
+                    });
+                let tamano_texto = origen.tamano.map(formatear_bytes).unwrap_or_default();
+
+                let info_ruta = if ruta_padre.is_empty() {
+                    column![text(nombre).size(13).color(p.texto)].width(Length::Fill)
+                } else {
+                    column![
+                        text(nombre).size(13).color(p.texto),
+                        text(ruta_padre).size(11).color(p.texto_suave),
+                    ]
+                    .spacing(1)
+                    .width(Length::Fill)
+                };
+
                 let fila = container(
                     row![
-                        text(etiqueta).size(11).color(p.acento),
-                        text(ruta.display().to_string())
-                            .size(13)
-                            .width(Length::Fill),
+                        text(etiqueta).size(11).color(p.acento).width(58),
+                        info_ruta,
+                        text(tamano_texto).size(12).color(p.texto_suave),
                         button(text("Quitar").size(12))
                             .padding([4, 10])
                             .style(estilo_boton_secundario(self.modo_tema))
@@ -1107,6 +1176,11 @@ impl AplicacionBhg {
         }
 
         let fila_accion: Element<'_, Mensaje> = if self.formato_salida == FormatoArchivo::Bhg {
+            let etiqueta_ver = if self.mostrar_contrasena_comp {
+                "Ocultar"
+            } else {
+                "Mostrar"
+            };
             column![
                 text("Cifrado autenticado (opcional — Argon2id + XChaCha20-Poly1305)")
                     .size(12)
@@ -1116,14 +1190,19 @@ impl AplicacionBhg {
                         "Contraseña opcional para cifrar datos y nombres...",
                         &self.contrasena_comp
                     )
-                    .secure(true)
+                    .secure(!self.mostrar_contrasena_comp)
                     .padding(10)
                     .width(Length::Fill)
                     .style(estilo_entrada_texto(self.modo_tema))
-                    .on_input(Mensaje::CambiarContrasenaComp),
+                    .on_input(Mensaje::CambiarContrasenaComp)
+                    .on_submit(Mensaje::IniciarCompresion),
+                    button(text(etiqueta_ver).size(12))
+                        .padding([9, 12])
+                        .style(estilo_boton_secundario(self.modo_tema))
+                        .on_press(Mensaje::AlternarMostrarContrasenaComp),
                     boton_comprimir,
                 ]
-                .spacing(12)
+                .spacing(10)
                 .align_y(Alignment::Center),
             ]
             .spacing(6)
@@ -1195,18 +1274,27 @@ impl AplicacionBhg {
             btn_recargar = btn_recargar.on_press(Mensaje::RecargarArchivo);
         }
 
+        let etiqueta_ver_exp = if self.mostrar_contrasena_exp {
+            "Ocultar"
+        } else {
+            "Mostrar"
+        };
         let barra_superior = row![
             btn_abrir,
             text_input(
                 "Contraseña (si el archivo está cifrado — pulsa Enter para desbloquear)...",
                 &self.contrasena_exp
             )
-            .secure(true)
+            .secure(!self.mostrar_contrasena_exp)
             .padding(10)
             .width(Length::Fill)
             .style(estilo_entrada_texto(self.modo_tema))
             .on_input(Mensaje::CambiarContrasenaExp)
             .on_submit(Mensaje::RecargarArchivo),
+            button(text(etiqueta_ver_exp).size(12))
+                .padding([9, 12])
+                .style(estilo_boton_secundario(self.modo_tema))
+                .on_press(Mensaje::AlternarMostrarContrasenaExp),
             btn_recargar,
         ]
         .spacing(10)
@@ -1543,7 +1631,10 @@ impl AplicacionBhg {
                     let eta_str =
                         calcular_eta(prog.bytes_procesados, prog.bytes_totales, transcurrido)
                             .map_or_else(String::new, |eta| format!(" · ETA {eta}"));
-                    let archivo = prog.archivo_actual.as_deref().unwrap_or("");
+                    let archivo = prog
+                        .archivo_actual
+                        .as_deref()
+                        .map_or_else(String::new, |r| acortar_ruta_visual(r, 52));
                     format!("{etapa} ({porcentaje:.0}%) — {bytes_str} ({vel}{eta_str})  {archivo}")
                 },
             );
@@ -1594,6 +1685,18 @@ impl AplicacionBhg {
             .style(estilo_barra_lateral(self.modo_tema))
             .into()
     }
+}
+
+/// Acorta una ruta larga conservando el final (nombre de archivo y subcarpeta)
+/// con elipsis `…`, operando sobre caracteres Unicode para evitar cortes UTF-8.
+fn acortar_ruta_visual(ruta: &str, max_chars: usize) -> String {
+    let total = ruta.chars().count();
+    if total <= max_chars || max_chars <= 1 {
+        return ruta.to_owned();
+    }
+    let inicio = total.saturating_sub(max_chars - 1);
+    let cola: String = ruta.chars().skip(inicio).collect();
+    format!("…{cola}")
 }
 
 /// Formatea un tamaño en bytes a una cadena legible (B, KiB, MiB, GiB, TiB).
@@ -1675,4 +1778,19 @@ fn main() -> iced::Result {
         ..window::Settings::default()
     })
     .run()
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn acortar_ruta_respeta_limite_y_utf8() {
+        assert_eq!(acortar_ruta_visual("archivo.txt", 20), "archivo.txt");
+        let larga = "C:/usuarios/mañuel/documentos/proyectos/compresión/informe_final.pdf";
+        let corta = acortar_ruta_visual(larga, 24);
+        assert!(corta.starts_with('…'));
+        assert_eq!(corta.chars().count(), 24);
+        assert!(corta.ends_with("informe_final.pdf"));
+    }
 }
