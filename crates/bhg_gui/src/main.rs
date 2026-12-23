@@ -33,8 +33,8 @@ use iced::{Alignment, Element, Event, Length, Subscription, Task, Theme, window}
 use crate::preferencias::{PreferenciasGui, abrir_carpeta_en_sistema};
 use crate::tema::{
     ModoTema, estilo_barra_lateral, estilo_barra_progreso, estilo_boton_nav, estilo_boton_peligro,
-    estilo_boton_primario, estilo_boton_secundario, estilo_entrada_texto, estilo_tarjeta,
-    estilo_zona_arrastre, estilo_zona_suave,
+    estilo_boton_primario, estilo_boton_secundario, estilo_entrada_texto, estilo_fila_interactiva,
+    estilo_tarjeta, estilo_zona_arrastre, estilo_zona_suave,
 };
 
 /// Texto legal completo de avisos de terceros incrustado en el binario GUI.
@@ -79,6 +79,7 @@ enum ResultadoTrabajo {
         ruta: PathBuf,
         formato: FormatoArchivo,
         entradas: Vec<EntradaArchivo>,
+        tamano_disco: u64,
     },
     /// Extracción finalizada con éxito.
     ExtraccionOk {
@@ -136,6 +137,7 @@ enum Mensaje {
     AlternarMostrarContrasenaExp,
     RecargarArchivo,
     CambiarFiltro(String),
+    CambiarOrdenExplorar(OrdenExplorar),
     PaginaAnterior,
     PaginaSiguiente,
     AlternarSeleccionEntrada(String, bool),
@@ -158,6 +160,16 @@ enum Mensaje {
     ArchivoSobreVentana,
     ArchivoSalioVentana,
     ArchivoArrastrado(PathBuf),
+}
+
+/// Criterio de ordenación de entradas en la vista **Explorar y Extraer**.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum OrdenExplorar {
+    /// Orden alfabético por ruta.
+    #[default]
+    Nombre,
+    /// Orden descendente por tamaño original (desempate por ruta).
+    TamanoDesc,
 }
 
 /// Entrada añadida a la cola de compresión con metadatos cacheados al añadirla
@@ -206,7 +218,9 @@ struct AplicacionBhg {
     mostrar_contrasena_exp: bool,
     entradas: Vec<EntradaArchivo>,
     total_bytes_abierto: u64,
+    tamano_disco_abierto: u64,
     filtro_busqueda: String,
+    orden_explorar: OrdenExplorar,
     indices_filtrados: Vec<usize>,
     pagina_actual: usize,
     seleccionadas: BTreeSet<String>,
@@ -241,7 +255,9 @@ impl Default for AplicacionBhg {
             mostrar_contrasena_exp: false,
             entradas: Vec::new(),
             total_bytes_abierto: 0,
+            tamano_disco_abierto: 0,
             filtro_busqueda: String::new(),
+            orden_explorar: OrdenExplorar::Nombre,
             indices_filtrados: Vec::new(),
             pagina_actual: 0,
             seleccionadas: BTreeSet::new(),
@@ -336,6 +352,20 @@ impl AplicacionBhg {
                     .then_some(idx)
             })
             .collect();
+        match self.orden_explorar {
+            OrdenExplorar::Nombre => {
+                self.indices_filtrados
+                    .sort_by(|&a, &b| self.entradas[a].ruta.cmp(&self.entradas[b].ruta));
+            }
+            OrdenExplorar::TamanoDesc => {
+                self.indices_filtrados.sort_by(|&a, &b| {
+                    self.entradas[b]
+                        .tamano_original
+                        .cmp(&self.entradas[a].tamano_original)
+                        .then_with(|| self.entradas[a].ruta.cmp(&self.entradas[b].ruta))
+                });
+            }
+        }
         self.pagina_actual = 0;
     }
 
@@ -559,6 +589,12 @@ impl AplicacionBhg {
                 self.filtro_busqueda = texto;
                 self.recalcular_filtro();
             }
+            Mensaje::CambiarOrdenExplorar(orden) => {
+                if self.orden_explorar != orden {
+                    self.orden_explorar = orden;
+                    self.recalcular_filtro();
+                }
+            }
             Mensaje::PaginaAnterior => {
                 self.pagina_actual = self.pagina_actual.saturating_sub(1);
             }
@@ -780,15 +816,18 @@ impl AplicacionBhg {
         self.entradas.clear();
         self.indices_filtrados.clear();
         self.total_bytes_abierto = 0;
+        self.tamano_disco_abierto = 0;
         self.archivo_abierto = Some(ruta.clone());
         let clave = (!self.contrasena_exp.is_empty()).then(|| self.contrasena_exp.clone());
 
         self.iniciar_tarea_fondo("Abriendo e indexando archivo...", move |_obs, _canc| {
+            let tamano_disco = std::fs::metadata(&ruta).map_or(0, |m| m.len());
             match MotorBhg::nuevo().listar(&ruta, clave.as_deref()) {
                 Ok((formato, entradas)) => ResultadoTrabajo::ListadoOk {
                     ruta,
                     formato,
                     entradas,
+                    tamano_disco,
                 },
                 Err(e) => ResultadoTrabajo::Error(e.to_string()),
             }
@@ -815,10 +854,12 @@ impl AplicacionBhg {
                 ruta,
                 formato,
                 entradas,
+                tamano_disco,
             } => {
                 self.archivo_abierto = Some(ruta);
                 self.formato_abierto = Some(formato);
                 self.total_bytes_abierto = entradas.iter().map(|e| e.tamano_original).sum();
+                self.tamano_disco_abierto = tamano_disco;
                 let cantidad = entradas.len();
                 self.entradas = entradas;
                 self.recalcular_filtro();
@@ -1302,12 +1343,25 @@ impl AplicacionBhg {
 
         let info_archivo = if let Some(ref ruta) = self.archivo_abierto {
             if let Some(fmt) = self.formato_abierto {
+                let detalle_tamano =
+                    if self.tamano_disco_abierto > 0 && self.total_bytes_abierto > 0 {
+                        #[allow(clippy::cast_precision_loss)]
+                        let ahorro = (1.0
+                            - (self.tamano_disco_abierto as f64 / self.total_bytes_abierto as f64))
+                            * 100.0;
+                        format!(
+                            "{} → {} · {ahorro:.1}% ahorro",
+                            formatear_bytes(self.tamano_disco_abierto),
+                            formatear_bytes(self.total_bytes_abierto)
+                        )
+                    } else {
+                        formatear_bytes(self.total_bytes_abierto)
+                    };
                 text(format!(
-                    "{}  ·  Formato: .{}  ·  {} entradas  ·  {}",
-                    ruta.display(),
+                    "{}  ·  .{}  ·  {} entradas  ·  {detalle_tamano}",
+                    acortar_ruta_visual(&ruta.display().to_string(), 56),
                     fmt.extension(),
                     self.entradas.len(),
-                    formatear_bytes(self.total_bytes_abierto)
                 ))
                 .size(13)
                 .color(p.acento)
@@ -1350,16 +1404,35 @@ impl AplicacionBhg {
             btn_limpiar_sel = btn_limpiar_sel.on_press(Mensaje::LimpiarSeleccion);
         }
 
+        let btn_orden_nombre = button(text("Nombre").size(12))
+            .padding([8, 10])
+            .style(estilo_boton_nav(
+                self.modo_tema,
+                self.orden_explorar == OrdenExplorar::Nombre,
+            ))
+            .on_press(Mensaje::CambiarOrdenExplorar(OrdenExplorar::Nombre));
+
+        let btn_orden_tamano = button(text("Tamaño").size(12))
+            .padding([8, 10])
+            .style(estilo_boton_nav(
+                self.modo_tema,
+                self.orden_explorar == OrdenExplorar::TamanoDesc,
+            ))
+            .on_press(Mensaje::CambiarOrdenExplorar(OrdenExplorar::TamanoDesc));
+
         let barra_filtro = row![
             text_input("Buscar dentro del archivo...", &self.filtro_busqueda)
                 .padding(9)
                 .width(Length::Fill)
                 .style(estilo_entrada_texto(self.modo_tema))
                 .on_input(Mensaje::CambiarFiltro),
+            text("Orden:").size(12).color(p.texto_suave),
+            btn_orden_nombre,
+            btn_orden_tamano,
             btn_sel_filtrados,
             btn_limpiar_sel,
         ]
-        .spacing(10)
+        .spacing(8)
         .align_y(Alignment::Center);
 
         // Paginación O(1) sobre `indices_filtrados`
@@ -1379,12 +1452,9 @@ impl AplicacionBhg {
             let ruta_clon = entrada.ruta.clone();
             let marcada = self.seleccionadas.contains(&entrada.ruta);
 
-            let fila = container(
+            let fila = button(
                 row![
-                    checkbox(marcada).on_toggle(move |v| Mensaje::AlternarSeleccionEntrada(
-                        ruta_clon.clone(),
-                        v
-                    )),
+                    checkbox(marcada),
                     text(tipo).size(11).color(p.acento).width(42),
                     text(&entrada.ruta).size(13).width(Length::Fill),
                     text(formatear_bytes(entrada.tamano_original))
@@ -1396,7 +1466,8 @@ impl AplicacionBhg {
             )
             .width(Length::Fill)
             .padding([6, 10])
-            .style(estilo_zona_suave(self.modo_tema));
+            .style(estilo_fila_interactiva(self.modo_tema, marcada))
+            .on_press(Mensaje::AlternarSeleccionEntrada(ruta_clon, !marcada));
 
             col_entradas = col_entradas.push(fila);
         }

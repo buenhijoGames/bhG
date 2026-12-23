@@ -157,6 +157,34 @@ pub fn estilo_tarjeta(modo: ModoTema) -> impl Fn(&Theme) -> container::Style {
     }
 }
 
+/// Estilo de fila pulsable en tablas (permite marcar haciendo clic en toda la fila).
+pub fn estilo_fila_interactiva(
+    modo: ModoTema,
+    marcada: bool,
+) -> impl Fn(&Theme, button::Status) -> button::Style {
+    let p = modo.paleta();
+    move |_, estado| {
+        let fondo = if marcada {
+            Color::from_rgba(p.acento.r, p.acento.g, p.acento.b, 0.14)
+        } else if matches!(estado, button::Status::Hovered) {
+            p.borde
+        } else {
+            p.tarjeta_suave
+        };
+        let color_borde = if marcada { p.acento } else { p.borde };
+        button::Style {
+            background: Some(Background::Color(fondo)),
+            text_color: p.texto,
+            border: Border {
+                color: color_borde,
+                width: 1.0,
+                radius: 8.0.into(),
+            },
+            ..button::Style::default()
+        }
+    }
+}
+
 /// Estilo de zona suave con resaltado opcional cuando se arrastra un archivo sobre la ventana.
 pub fn estilo_zona_arrastre(modo: ModoTema, activo: bool) -> impl Fn(&Theme) -> container::Style {
     let p = modo.paleta();
