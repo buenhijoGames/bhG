@@ -160,6 +160,8 @@ enum Mensaje {
     ArchivoSobreVentana,
     ArchivoSalioVentana,
     ArchivoArrastrado(PathBuf),
+    AtajoAbrir,
+    AtajoEscape,
 }
 
 /// Criterio de ordenación de entradas en la vista **Explorar y Extraer**.
@@ -321,13 +323,32 @@ impl AplicacionBhg {
         self.modo_tema.a_tema_iced()
     }
 
-    /// Suscripciones activas (arrastrar y soltar archivos + refresco de progreso si hay tarea).
+    /// Suscripciones activas (arrastrar/soltar, atajos de teclado y refresco de progreso).
     fn suscripcion(&self) -> Subscription<Mensaje> {
         let eventos_ventana = iced::event::listen_with(|evento, _, _| match evento {
             Event::Window(window::Event::FileHovered(_)) => Some(Mensaje::ArchivoSobreVentana),
             Event::Window(window::Event::FilesHoveredLeft) => Some(Mensaje::ArchivoSalioVentana),
             Event::Window(window::Event::FileDropped(ruta)) => {
                 Some(Mensaje::ArchivoArrastrado(ruta))
+            }
+            Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, .. }) => {
+                if modifiers.command() {
+                    if let iced::keyboard::Key::Character(ref c) = key {
+                        match c.as_str() {
+                            "1" => return Some(Mensaje::CambiarSeccion(Seccion::Comprimir)),
+                            "2" => return Some(Mensaje::CambiarSeccion(Seccion::Explorar)),
+                            "3" => return Some(Mensaje::CambiarSeccion(Seccion::AcercaDe)),
+                            "o" | "O" => return Some(Mensaje::AtajoAbrir),
+                            _ => {}
+                        }
+                    }
+                } else if matches!(
+                    key,
+                    iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)
+                ) {
+                    return Some(Mensaje::AtajoEscape);
+                }
+                None
             }
             _ => None,
         });
@@ -761,6 +782,24 @@ impl AplicacionBhg {
                             self.cargar_archivo_explorar_asincrono(ruta);
                         }
                     }
+                }
+            }
+            Mensaje::AtajoAbrir => {
+                if !self.en_curso {
+                    match self.seccion {
+                        Seccion::Comprimir => return self.actualizar(Mensaje::AnadirArchivos),
+                        Seccion::Explorar => return self.actualizar(Mensaje::AbrirArchivoDialogo),
+                        Seccion::AcercaDe => {}
+                    }
+                }
+            }
+            Mensaje::AtajoEscape => {
+                if self.en_curso {
+                    return self.actualizar(Mensaje::CancelarOperacion);
+                }
+                if self.seccion == Seccion::Explorar && !self.filtro_busqueda.is_empty() {
+                    self.filtro_busqueda.clear();
+                    self.recalcular_filtro();
                 }
             }
         }
