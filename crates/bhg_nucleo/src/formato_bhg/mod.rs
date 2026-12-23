@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Instant, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use rayon::prelude::*;
 use walkdir::WalkDir;
@@ -138,6 +138,28 @@ struct TareaExtraccionDirecta<'a> {
     datos: &'a [u8],
     hash_esperado: [u8; 32],
     ruta_logica: &'a str,
+    modificado_unix_seg: i64,
+    permisos_unix: u32,
+}
+
+/// Restaura la fecha de modificación (`mtime`) y los permisos POSIX (en Unix,
+/// enmascarando bits especiales a `0o777` por seguridad) sobre un archivo extraído.
+fn aplicar_metadatos_archivo(archivo: &File, modificado_unix_seg: i64, permisos_unix: u32) {
+    if modificado_unix_seg > 0
+        && let Ok(segs) = u64::try_from(modificado_unix_seg)
+    {
+        let _ = archivo.set_modified(UNIX_EPOCH + Duration::from_secs(segs));
+    }
+
+    #[cfg(unix)]
+    if permisos_unix != 0 {
+        use std::os::unix::fs::PermissionsExt;
+        let modo_seguro = permisos_unix & 0o777;
+        let _ = archivo.set_permissions(fs::Permissions::from_mode(modo_seguro));
+    }
+
+    #[cfg(not(unix))]
+    let _ = permisos_unix;
 }
 
 /// Devuelve la extensión en minúsculas de una ruta lógica, o cadena vacía si no tiene.
@@ -196,6 +218,8 @@ struct ArchivoEnExtraccion {
     total_segmentos: usize,
     hash_esperado: [u8; 32],
     ruta_logica: String,
+    modificado_unix_seg: i64,
+    permisos_unix: u32,
 }
 
 impl Archivador for FormatoBhg {
@@ -919,9 +943,10 @@ impl Extractor for FormatoBhg {
                         if let Some(padre) = ruta_destino.parent() {
                             fs::create_dir_all(padre)?;
                         }
-                        File::create(&ruta_destino)?;
+                        let archivo_vacio = File::create(&ruta_destino)?;
                         let hash_vacio = *blake3::hash(b"").as_bytes();
                         if hash_vacio != entrada.hash_blake3_archivo {
+                            drop(archivo_vacio);
                             let _ = fs::remove_file(&ruta_destino);
                             return Err(ErrorBhg::IntegridadInvalida {
                                 entrada: entrada.ruta.clone(),
@@ -929,6 +954,11 @@ impl Extractor for FormatoBhg {
                                     .to_owned(),
                             });
                         }
+                        aplicar_metadatos_archivo(
+                            &archivo_vacio,
+                            entrada.modificado_unix_seg,
+                            entrada.permisos_unix,
+                        );
                         entradas_procesadas += 1;
                     } else {
                         rutas_destino_validas.insert(idx_sel, ruta_destino);
@@ -1025,6 +1055,8 @@ impl Extractor for FormatoBhg {
                                 datos: trozo,
                                 hash_esperado: entrada.hash_blake3_archivo,
                                 ruta_logica: entrada.ruta.as_str(),
+                                modificado_unix_seg: entrada.modificado_unix_seg,
+                                permisos_unix: entrada.permisos_unix,
                             });
                         } else {
                             tareas_multi.push(tarea);
@@ -1051,7 +1083,9 @@ impl Extractor for FormatoBhg {
                                         .to_owned(),
                                 });
                             }
-                            fs::write(&t.ruta_destino, t.datos)?;
+                            let mut f = File::create(&t.ruta_destino)?;
+                            f.write_all(t.datos)?;
+                            aplicar_metadatos_archivo(&f, t.modificado_unix_seg, t.permisos_unix);
                             Ok(())
                         };
 
@@ -1119,6 +1153,8 @@ impl Extractor for FormatoBhg {
                                     total_segmentos: entrada.segmentos.len(),
                                     hash_esperado: entrada.hash_blake3_archivo,
                                     ruta_logica: entrada.ruta.clone(),
+                                    modificado_unix_seg: entrada.modificado_unix_seg,
+                                    permisos_unix: entrada.permisos_unix,
                                 })
                             }
                         };
@@ -1137,10 +1173,14 @@ impl Extractor for FormatoBhg {
                                     )
                                 })?;
                             terminado.escritor.flush()?;
-                            drop(terminado.escritor);
+                            let archivo_final = terminado
+                                .escritor
+                                .into_inner()
+                                .map_err(|e| ErrorBhg::EntradaSalida(e.into_error()))?;
 
                             let hash_calculado = *terminado.hasher.finalize().as_bytes();
                             if hash_calculado != terminado.hash_esperado {
+                                drop(archivo_final);
                                 let _ = fs::remove_file(&terminado.ruta_destino);
                                 limpiar_archivos_activos(&mut archivos_activos);
                                 return Err(ErrorBhg::IntegridadInvalida {
@@ -1149,6 +1189,12 @@ impl Extractor for FormatoBhg {
                                         .to_owned(),
                                 });
                             }
+                            aplicar_metadatos_archivo(
+                                &archivo_final,
+                                terminado.modificado_unix_seg,
+                                terminado.permisos_unix,
+                            );
+                            drop(archivo_final);
                             entradas_procesadas += 1;
                         }
 

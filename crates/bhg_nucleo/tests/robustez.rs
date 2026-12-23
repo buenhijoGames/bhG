@@ -611,3 +611,54 @@ fn excluye_automaticamente_archivo_destino_en_misma_carpeta() {
 
     let _ = fs::remove_dir_all(&base);
 }
+
+#[test]
+fn restaura_fecha_modificacion_al_extraer_bhg() {
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let base = dir_temporal("restaurar_mtime");
+    let origen = base.join("documento_antiguo.txt");
+    {
+        let mut f = fs::File::create(&origen).expect("crear origen");
+        std::io::Write::write_all(&mut f, b"contenido historico de prueba").expect("escribir");
+        // Fecha fija: 2020-01-01 00:00:05 UTC
+        f.set_modified(UNIX_EPOCH + Duration::from_secs(1_577_836_805))
+            .expect("fijar mtime origen");
+    }
+
+    let paquete = base.join("historico.bhg");
+    let motor = MotorBhg::nuevo();
+    let cancelacion = ControlCancelacion::nuevo();
+    motor
+        .comprimir(
+            &[origen.as_path()],
+            &paquete,
+            Some(FormatoArchivo::Bhg),
+            &OpcionesCompresion::default(),
+            &ObservadorVacio,
+            &cancelacion,
+        )
+        .expect("comprimir");
+
+    let destino = base.join("extraido");
+    motor
+        .extraer(
+            &paquete,
+            &destino,
+            &OpcionesExtraccion::default(),
+            &ObservadorVacio,
+            &cancelacion,
+        )
+        .expect("extraer");
+
+    let mtime_extraido = fs::metadata(destino.join("documento_antiguo.txt"))
+        .expect("metadata extraido")
+        .modified()
+        .expect("mtime extraido")
+        .duration_since(UNIX_EPOCH)
+        .expect("epoch")
+        .as_secs();
+    assert_eq!(mtime_extraido, 1_577_836_805);
+
+    let _ = fs::remove_dir_all(&base);
+}
