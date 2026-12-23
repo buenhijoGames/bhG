@@ -137,6 +137,7 @@ enum Mensaje {
     PaginaAnterior,
     PaginaSiguiente,
     AlternarSeleccionEntrada(String, bool),
+    SeleccionarFiltrados,
     LimpiarSeleccion,
     SeleccionarSobrescritura(PoliticaSobrescritura),
     IniciarExtraccion {
@@ -505,6 +506,13 @@ impl AplicacionBhg {
                     self.seleccionadas.insert(ruta);
                 } else {
                     self.seleccionadas.remove(&ruta);
+                }
+            }
+            Mensaje::SeleccionarFiltrados => {
+                for &idx in &self.indices_filtrados {
+                    if let Some(entrada) = self.entradas.get(idx) {
+                        self.seleccionadas.insert(entrada.ruta.clone());
+                    }
                 }
             }
             Mensaje::LimpiarSeleccion => {
@@ -1183,6 +1191,16 @@ impl AplicacionBhg {
                 .width(Length::Fill)
                 .style(estilo_entrada_texto(self.modo_tema))
                 .on_input(Mensaje::CambiarFiltro),
+            button(
+                text(format!(
+                    "Seleccionar filtrados ({})",
+                    self.indices_filtrados.len()
+                ))
+                .size(13)
+            )
+            .padding([9, 12])
+            .style(estilo_boton_secundario(self.modo_tema))
+            .on_press(Mensaje::SeleccionarFiltrados),
             button(text(format!("Limpiar selección ({})", self.seleccionadas.len())).size(13))
                 .padding([9, 12])
                 .style(estilo_boton_secundario(self.modo_tema))
