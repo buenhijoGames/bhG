@@ -157,6 +157,25 @@ pub fn estilo_tarjeta(modo: ModoTema) -> impl Fn(&Theme) -> container::Style {
     }
 }
 
+/// Estilo de zona suave con resaltado opcional cuando se arrastra un archivo sobre la ventana.
+pub fn estilo_zona_arrastre(modo: ModoTema, activo: bool) -> impl Fn(&Theme) -> container::Style {
+    let p = modo.paleta();
+    move |_| container::Style {
+        background: Some(Background::Color(if activo {
+            Color::from_rgba(p.acento.r, p.acento.g, p.acento.b, 0.10)
+        } else {
+            p.tarjeta_suave
+        })),
+        border: Border {
+            color: if activo { p.acento } else { p.borde },
+            width: if activo { 2.0 } else { 1.0 },
+            radius: 10.0.into(),
+        },
+        text_color: Some(p.texto),
+        ..container::Style::default()
+    }
+}
+
 /// Estilo de zona suave (por ejemplo, área de soltar archivos o fila destacada).
 pub fn estilo_zona_suave(modo: ModoTema) -> impl Fn(&Theme) -> container::Style {
     let p = modo.paleta();
@@ -198,21 +217,29 @@ pub fn estilo_boton_primario(modo: ModoTema) -> impl Fn(&Theme, button::Status) 
     }
 }
 
-/// Botón secundario con borde sutil.
+/// Botón secundario con borde sutil y estado deshabilitado claramente diferenciado.
 pub fn estilo_boton_secundario(modo: ModoTema) -> impl Fn(&Theme, button::Status) -> button::Style {
     let p = modo.paleta();
     move |_, estado| {
+        let deshabilitado = matches!(estado, button::Status::Disabled);
         let fondo = match estado {
             button::Status::Hovered => p.borde,
-            button::Status::Pressed | button::Status::Active | button::Status::Disabled => {
-                p.tarjeta_suave
-            }
+            button::Status::Pressed | button::Status::Active => p.tarjeta_suave,
+            button::Status::Disabled => Color::TRANSPARENT,
         };
         button::Style {
             background: Some(Background::Color(fondo)),
-            text_color: p.texto,
+            text_color: if deshabilitado {
+                Color::from_rgba(p.texto_suave.r, p.texto_suave.g, p.texto_suave.b, 0.48)
+            } else {
+                p.texto
+            },
             border: Border {
-                color: p.borde,
+                color: if deshabilitado {
+                    Color::from_rgba(p.borde.r, p.borde.g, p.borde.b, 0.55)
+                } else {
+                    p.borde
+                },
                 width: 1.0,
                 radius: 10.0.into(),
             },
@@ -248,10 +275,27 @@ pub fn estilo_boton_nav(
     }
 }
 
-/// Botón de peligro (cancelar operación / limpiar).
+/// Botón de peligro (cancelar operación / limpiar) con estado deshabilitado atenuado.
 pub fn estilo_boton_peligro(modo: ModoTema) -> impl Fn(&Theme, button::Status) -> button::Style {
     let p = modo.paleta();
     move |_, estado| {
+        if matches!(estado, button::Status::Disabled) {
+            return button::Style {
+                background: Some(Background::Color(Color::TRANSPARENT)),
+                text_color: Color::from_rgba(
+                    p.texto_suave.r,
+                    p.texto_suave.g,
+                    p.texto_suave.b,
+                    0.48,
+                ),
+                border: Border {
+                    color: Color::from_rgba(p.borde.r, p.borde.g, p.borde.b, 0.55),
+                    width: 1.0,
+                    radius: 10.0.into(),
+                },
+                ..button::Style::default()
+            };
+        }
         let alpha = if matches!(estado, button::Status::Hovered) {
             0.25
         } else {
